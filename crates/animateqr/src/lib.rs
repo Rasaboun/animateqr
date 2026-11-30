@@ -8,6 +8,8 @@ mod code;
 mod error;
 mod image;
 mod limits;
+#[cfg(any(feature = "png", feature = "jpeg"))]
+mod output;
 mod picture;
 mod render;
 mod style;
@@ -18,6 +20,10 @@ pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
 pub use image::{Image, Rgba};
 pub use limits::Limits;
+#[cfg(feature = "jpeg")]
+pub use output::jpeg;
+#[cfg(feature = "png")]
+pub use output::png;
 pub use picture::Picture;
 pub use render::Renderer;
 pub use style::Style;

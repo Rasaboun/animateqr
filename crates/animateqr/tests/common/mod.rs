@@ -110,3 +110,20 @@ pub fn png_header_only(w: u32, h: u32) -> Vec<u8> {
     chunk(&mut out, b"IEND", &[]);
     out
 }
+
+/// Compares the SHA-256 of `bytes` with `tests/golden/{name}.sha256`.
+/// Set `ANIMATEQR_BLESS=1` to write the file instead.
+pub fn assert_golden(name: &str, bytes: &[u8]) {
+    use sha2::{Digest, Sha256};
+    let hex = format!("{:x}", Sha256::digest(bytes));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+    let path = dir.join(format!("{name}.sha256"));
+    if std::env::var_os("ANIMATEQR_BLESS").is_some() {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, format!("{hex}\n")).unwrap();
+        return;
+    }
+    let want = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("missing {path:?}; run with ANIMATEQR_BLESS=1"));
+    assert_eq!(hex, want.trim(), "output bytes changed for golden '{name}'");
+}
