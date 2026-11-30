@@ -45,3 +45,13 @@ impl Style {
         (modules as u32 + 2 * self.quiet_zone) * self.module_px
     }
 }
+
+/// How a picture is fitted into the square code area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Fit {
+    /// Whole picture visible, padded with the light colour.
+    #[default]
+    Contain,
+    /// Picture fills the square, edges cropped.
+    Cover,
+}

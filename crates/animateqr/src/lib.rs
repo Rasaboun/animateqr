@@ -13,6 +13,8 @@ mod output;
 mod picture;
 mod render;
 mod style;
+#[allow(dead_code)] // removed in Task 7, when art rendering uses it
+mod transform;
 
 #[cfg(feature = "scan-check")]
 pub use check::{ScanReport, check};
@@ -26,4 +28,4 @@ pub use output::jpeg;
 pub use output::png;
 pub use picture::Picture;
 pub use render::Renderer;
-pub use style::Style;
+pub use style::{Fit, Style};
