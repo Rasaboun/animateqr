@@ -55,3 +55,60 @@ pub enum Fit {
     /// Picture fills the square, edges cropped.
     Cover,
 }
+
+/// Whether an art code keeps the picture's colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ColorMode {
+    /// Keep the picture's colours.
+    #[default]
+    Color,
+    /// Turn the picture into the code's two colours.
+    Mono,
+}
+
+/// How a picture is blended into an art code.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub struct ArtOptions {
+    pub fit: Fit,
+    /// 1.0 = unchanged, 0.0..=4.0.
+    pub contrast: f32,
+    /// 1.0 = unchanged, 0.0..=4.0.
+    pub brightness: f32,
+    pub color: ColorMode,
+    /// Width of the true-QR dot in each data module, as a share of the
+    /// module width, 0.2..=1.0.
+    pub dot_ratio: f32,
+}
+
+impl Default for ArtOptions {
+    fn default() -> Self {
+        ArtOptions {
+            fit: Fit::Contain,
+            contrast: 1.0,
+            brightness: 1.0,
+            color: ColorMode::Color,
+            dot_ratio: 0.45,
+        }
+    }
+}
+
+impl ArtOptions {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if !(0.0..=4.0).contains(&self.contrast) {
+            return Err(Error::InvalidOption("contrast must be 0.0..=4.0"));
+        }
+        if !(0.0..=4.0).contains(&self.brightness) {
+            return Err(Error::InvalidOption("brightness must be 0.0..=4.0"));
+        }
+        if !(0.2..=1.0).contains(&self.dot_ratio) {
+            return Err(Error::InvalidOption("dot_ratio must be 0.2..=1.0"));
+        }
+        Ok(())
+    }
+
+    /// Dot side in pixels for modules of `module_px`.
+    pub(crate) fn dot_px(&self, module_px: u32) -> u32 {
+        ((module_px as f32 * self.dot_ratio).round() as u32).clamp(1, module_px)
+    }
+}

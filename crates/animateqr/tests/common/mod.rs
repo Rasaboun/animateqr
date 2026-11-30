@@ -1,6 +1,8 @@
 //! Helpers shared by the integration tests.
 #![allow(dead_code)]
 
+pub mod pictures;
+
 use image::{DynamicImage, RgbaImage, imageops};
 
 /// Grey level of each pixel, alpha composited over white.
@@ -59,9 +61,9 @@ fn jpeg70(img: &RgbaImage) -> RgbaImage {
     image::load_from_memory(&buf).unwrap().to_rgba8()
 }
 
-/// Panics unless both decoders read `text` from the image and from three
-/// degraded copies (half size, JPEG quality 70, slight blur).
-pub fn assert_scans(image: &animateqr::Image, text: &str) {
+/// Which (decoder, variant) pairs fail to read `text`: the original image
+/// and three degraded copies (half size, JPEG quality 70, slight blur).
+pub fn scan_failures(image: &animateqr::Image, text: &str) -> Vec<String> {
     let original = to_rgba(image);
     let variants = [
         ("original", original.clone()),
@@ -77,17 +79,26 @@ pub fn assert_scans(image: &animateqr::Image, text: &str) {
         ("jpeg 70", jpeg70(&original)),
         ("blur 0.8", imageops::blur(&original, 0.8)),
     ];
+    let mut failures = Vec::new();
     for (name, img) in &variants {
         for (decoder, decoded) in [("rqrr", decode_rqrr(img)), ("rxing", decode_rxing(img))] {
-            assert_eq!(
-                decoded.as_deref(),
-                Some(text),
-                "{decoder} failed on {name} ({}x{})",
-                img.width(),
-                img.height()
-            );
+            if decoded.as_deref() != Some(text) {
+                failures.push(format!(
+                    "{decoder} failed on {name} ({}x{})",
+                    img.width(),
+                    img.height()
+                ));
+            }
         }
     }
+    failures
+}
+
+/// Panics unless both decoders read `text` from the image and from three
+/// degraded copies (half size, JPEG quality 70, slight blur).
+pub fn assert_scans(image: &animateqr::Image, text: &str) {
+    let failures = scan_failures(image, text);
+    assert!(failures.is_empty(), "{}", failures.join("; "));
 }
 
 /// A PNG that declares `w`×`h` pixels but carries no pixel data.
