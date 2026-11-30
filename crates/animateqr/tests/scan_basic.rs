@@ -1,0 +1,55 @@
+mod common;
+use animateqr::{Code, EcLevel, EncodeOptions, Image, Renderer, Style, check};
+
+fn render(text: &str, ec: EcLevel) -> Image {
+    let mut o = EncodeOptions::default();
+    o.ec_level = ec;
+    Renderer::cpu()
+        .render(&Code::encode(text, &o).unwrap(), &Style::default())
+        .unwrap()
+}
+
+#[test]
+fn basic_codes_scan() {
+    let long = "x".repeat(300);
+    for ec in [EcLevel::L, EcLevel::M, EcLevel::Q, EcLevel::H] {
+        for t in ["hello", "https://example.com/?q=1&x=é 🎉", long.as_str()] {
+            common::assert_scans(&render(t, ec), t);
+        }
+    }
+}
+
+#[test]
+fn check_passes_on_good_code() {
+    let r = check(&render("hello", EcLevel::M), "hello");
+    assert!(r.passed);
+    assert_eq!(r.decoded_text.as_deref(), Some("hello"));
+}
+
+#[test]
+fn check_fails_on_blank_image() {
+    let r = check(&Image::new(200, 200, [255; 4]), "hello");
+    assert!(!r.passed);
+    assert_eq!(r.decoded_text, None);
+}
+
+#[test]
+fn check_reports_mismatch() {
+    let r = check(&render("hello", EcLevel::M), "bye");
+    assert!(!r.passed);
+    assert_eq!(r.decoded_text.as_deref(), Some("hello"));
+}
+
+// rqrr's own thresholding misses some codes with slightly soft edges;
+// check() must still read them.
+#[test]
+fn check_reads_softened_edges() {
+    let text = "x".repeat(300);
+    let img = render(&text, EcLevel::M);
+    let soft = image::imageops::blur(
+        &image::RgbaImage::from_raw(img.width(), img.height(), img.pixels().to_vec()).unwrap(),
+        0.5,
+    );
+    let soft = Image::from_rgba(soft.width(), soft.height(), soft.into_raw()).unwrap();
+    assert!(check(&soft, &text).passed);
+}

@@ -2,12 +2,16 @@
 //! platform. Basic codes, art codes (a picture blended in) and animated codes.
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "scan-check")]
+mod check;
 mod code;
 mod error;
 mod image;
 mod render;
 mod style;
 
+#[cfg(feature = "scan-check")]
+pub use check::{ScanReport, check};
 pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
 pub use image::{Image, Rgba};
