@@ -16,7 +16,9 @@ pub struct ScanReport {
 pub fn check(image: &Image, expected_text: &str) -> ScanReport {
     let grey: Vec<u8> = image
         .pixels()
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|p| {
             // composite over white, then take brightness
             let a = p[3] as u32;
