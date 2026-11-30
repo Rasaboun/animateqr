@@ -1,0 +1,30 @@
+[package]
+name = "animateqr"
+description = "QR codes that scan, look good, and come out the same everywhere: basic, art (picture blended in) and animated."
+keywords = ["qrcode", "qr", "gif", "art", "svg"]
+categories = ["multimedia::images", "encoding"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+default = ["png", "jpeg", "svg", "gif", "scan-check"]
+png = ["image/png"]
+jpeg = ["image/jpeg"]
+svg = ["png", "dep:base64"]
+gif = ["dep:gif", "dep:color_quant", "image/gif"]
+scan-check = ["dep:rqrr"]
+parallel = ["dep:rayon"]
+
+[dependencies]
+fast_qr = { version = "0.14", default-features = false }
+image = { version = "0.25", default-features = false, features = ["webp"] }
+gif = { version = "0.14", optional = true }
+color_quant = { version = "1.1", optional = true }
+base64 = { version = "0.22", optional = true }
+rqrr = { version = "0.11", optional = true }
+rayon = { version = "1.10", optional = true }
