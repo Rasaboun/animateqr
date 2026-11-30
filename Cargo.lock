@@ -57,6 +57,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "color_quant",
+ "crc32fast",
  "fast_qr",
  "gif 0.14.2",
  "image",

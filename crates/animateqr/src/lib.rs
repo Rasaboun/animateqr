@@ -7,6 +7,8 @@ mod check;
 mod code;
 mod error;
 mod image;
+mod limits;
+mod picture;
 mod render;
 mod style;
 
@@ -15,5 +17,7 @@ pub use check::{ScanReport, check};
 pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
 pub use image::{Image, Rgba};
+pub use limits::Limits;
+pub use picture::Picture;
 pub use render::Renderer;
 pub use style::Style;
