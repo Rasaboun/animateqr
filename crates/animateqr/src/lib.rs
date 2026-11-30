@@ -4,6 +4,12 @@
 
 mod code;
 mod error;
+mod image;
+mod render;
+mod style;
 
 pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
+pub use image::{Image, Rgba};
+pub use render::Renderer;
+pub use style::Style;
