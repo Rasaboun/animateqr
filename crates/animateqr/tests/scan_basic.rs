@@ -22,7 +22,7 @@ fn basic_codes_scan() {
 #[test]
 fn check_passes_on_good_code() {
     let r = check(&render("hello", EcLevel::M), "hello");
-    assert!(r.passed);
+    assert!(r.passed && !r.low_contrast);
     assert_eq!(r.decoded_text.as_deref(), Some("hello"));
 }
 
@@ -100,11 +100,13 @@ fn check_sees_translucent_pixels_as_they_look_on_white() {
     // On white, black at opacity a looks like grey 255 - a, and a fully
     // transparent pixel looks white whatever its colour channels say.
     // a = 40 looks like #d7d7d7: a 16% gap, too faint.
-    // a = 80 looks like #afafaf: a 31% gap, readable.
+    // a = 120 looks like #878787: white is only 1.9 times as bright.
+    // a = 165 looks like #5a5a5a: white is 2.8 times as bright, readable.
     let text = "https://example.com";
     let good = render(text, EcLevel::M);
     assert!(!check(&translucent(&good, 40), text).passed);
-    assert!(check(&translucent(&good, 80), text).passed);
+    assert!(!check(&translucent(&good, 120), text).passed);
+    assert!(check(&translucent(&good, 165), text).passed);
 }
 
 #[test]
@@ -112,15 +114,30 @@ fn check_fails_faint_codes() {
     let text = "https://example.com";
     let good = render(text, EcLevel::M);
     // #7a7a7a on #868686: decodes in software, but too faint for a camera
-    assert!(!check(&repaint(&good, 0x7a, 0x86), text).passed);
+    let r = check(&repaint(&good, 0x7a, 0x86), text);
+    assert!(!r.passed && r.low_contrast, "{r:?}");
 }
 
 #[test]
 fn check_contrast_threshold_is_twenty_percent() {
     let text = "https://example.com";
     let good = render(text, EcLevel::M);
-    assert!(check(&repaint(&good, 100, 151), text).passed); // gap 51
-    assert!(!check(&repaint(&good, 100, 150), text).passed); // gap 50
+    assert!(check(&repaint(&good, 30, 81), text).passed); // gap 51, 2.7 times
+    let r = check(&repaint(&good, 30, 80), text); // gap 50
+    assert!(!r.passed && r.low_contrast, "{r:?}");
+}
+
+// ZXing-family readers (rxing in the tests) need the light colour about twice
+// as bright as the dark one; check() asks for 2.5 times, the smallest ratio
+// both test readers read on every damaged copy (tests/roundtrip.rs).
+#[test]
+fn check_needs_light_two_and_a_half_times_as_bright_as_dark() {
+    let text = "https://example.com";
+    let good = render(text, EcLevel::M);
+    assert!(check(&repaint(&good, 102, 255), text).passed); // 255 / 102 = 2.5
+    let r = check(&repaint(&good, 103, 255), text); // 2.48
+    assert!(!r.passed && r.low_contrast, "{r:?}");
+    assert_eq!(r.decoded_text, None);
 }
 
 #[test]

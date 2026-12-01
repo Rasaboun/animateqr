@@ -11,7 +11,8 @@ First release.
   with bounded memory and optional multi-threading (`parallel` feature).
 - `check()`: decode a finished image and report whether it reads back as the expected text.
 - A 20% minimum contrast: colour pairs closer than that are refused, and `check()` fails
-  codes fainter than that.
+  codes fainter than that. `check()` also fails codes whose light colour is less than 2.5 times
+  as bright as the dark one, which ZXing-based readers miss (`ScanReport::low_contrast`).
 - Size limits on every untrusted input.
 - Same output bytes on every platform for the same version and input pixels.
 - Packages: Rust crate, npm package (WebAssembly), C library with header and iOS/Android

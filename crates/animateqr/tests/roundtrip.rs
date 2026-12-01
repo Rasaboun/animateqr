@@ -83,14 +83,6 @@ enum Format {
     Svg,
 }
 
-fn formats() -> impl Strategy<Value = Format> {
-    prop_oneof![
-        Just(Format::Png),
-        (75u8..=100).prop_map(Format::Jpeg),
-        Just(Format::Svg),
-    ]
-}
-
 /// Writes the code in `format`, then reads the file back as pixels with an
 /// independent library (image for PNG and JPEG, resvg for SVG).
 fn write_and_read_back(code: &Code, style: &Style, format: Format) -> image::RgbaImage {
@@ -136,6 +128,17 @@ fn read_rxing(grey: Vec<u8>, w: u32, h: u32) -> Option<String> {
         .map(|r| r.getText().to_string())
 }
 
+fn style_for(code: &Code, module_px: u32, quiet_zone: u32, (dark, light): (Rgba, Rgba)) -> Style {
+    let mut style = Style::default();
+    // shortcut: images are kept to about 1200 px a side so a case stays fast,
+    // so module_px above 13 is only drawn for the smaller codes
+    style.module_px = module_px.min(1200 / (code.size() as u32 + 2 * quiet_zone));
+    style.quiet_zone = quiet_zone;
+    style.dark = dark;
+    style.light = light;
+    style
+}
+
 /// Encodes, writes and reads back one case; both decoders must return `text`.
 fn round_trip(
     text: &str,
@@ -148,13 +151,7 @@ fn round_trip(
     let mut o = EncodeOptions::default();
     o.ec_level = ec;
     let code = Code::encode(text, &o).unwrap();
-    let mut style = Style::default();
-    // shortcut: images are kept to about 1200 px a side so a case stays fast,
-    // so module_px above 13 is only drawn for the smaller codes
-    style.module_px = module_px.min(1200 / (code.size() as u32 + 2 * quiet_zone));
-    style.quiet_zone = quiet_zone;
-    style.dark = dark;
-    style.light = light;
+    let style = style_for(&code, module_px, quiet_zone, (dark, light));
     let img = write_and_read_back(&code, &style, format);
     let (w, h) = (img.width(), img.height());
     let g = grey(&img);
@@ -178,7 +175,8 @@ fn config() -> Config {
 
 // rxing (the ZXing port) only finds codes whose light colour is about twice
 // as bright as the dark one: on greys, dark 96 reads with light 195 but not
-// with light 183 (see the ignored tests below). Kept a little above that.
+// with light 183. On clean files 2.2 times is enough; check() asks for 2.5,
+// which also survives the damaged copies (see the tests below).
 const MIN_RATIO: f64 = 2.2;
 
 proptest! {
@@ -203,45 +201,73 @@ proptest! {
         }
     }
 
-    // The same with every colour pair the library accepts (light at least 20%
-    // brighter than dark), as the README's contrast rule promises.
+    // Any colour pair the library draws and check() passes reads back with
+    // both decoders, in every format: check() is what tells a user a code
+    // scans, so it must not pass a code one of the readers cannot read.
     #[test]
-    #[ignore = "DECISION PENDING: colour pairs that pass the 20% rule but whose light colour is under ~2x the dark one's brightness do not read with rxing (ZXing)"]
-    fn every_accepted_colour_pair_reads_back(
+    fn every_colour_pair_that_passes_check_reads_back(
         text in texts(),
         ec in levels(),
         module_px in 4u32..=32,
         quiet_zone in 4u32..=16,
         colours in colours(0.0),
-        format in formats(),
+        jpeg_quality in 75u8..=100,
     ) {
-        round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+        let mut o = EncodeOptions::default();
+        o.ec_level = ec;
+        let code = Code::encode(&text, &o).unwrap();
+        let style = style_for(&code, module_px, quiet_zone, colours);
+        let drawn = Renderer::cpu().render(&code, &style).unwrap();
+        if animateqr::check(&drawn, &text).passed {
+            for format in [Format::Png, Format::Jpeg(jpeg_quality), Format::Svg] {
+                round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+            }
+        }
     }
 }
 
-// Smallest case of the bug above: grey 120 on grey 231 is a 43% brightness
-// gap, twice the 20% rule, and the library's own check() passes it, yet rxing
-// finds no code. So does grey 164 on white.
+// The grey pairs from the investigation. rxing cannot read 120 on 231 or 164
+// on 255 (rqrr can), so check() must fail them. At 2.5 times (102 on 255, 88
+// on 220, 72 on 180) check() passes, and both readers read the original and
+// its three damaged copies.
 #[test]
-#[ignore = "DECISION PENDING: grey 120 on grey 231 (43% contrast) passes validation and check() but rxing cannot read it"]
-fn a_grey_on_grey_code_reads_with_both_decoders() {
+fn check_fails_the_grey_pairs_rxing_cannot_read() {
     let text = "https://example.com/abc";
     let code = Code::encode(text, &EncodeOptions::default()).unwrap();
-    for (dark, light) in [(120, 231), (164, 255)] {
+    let cases = [
+        ((120, 231), false),
+        ((164, 255), false),
+        ((102, 255), true),
+        ((88, 220), true),
+        ((72, 180), true),
+    ];
+    for ((dark, light), readable) in cases {
         let mut style = Style::default();
         style.dark = [dark, dark, dark, 255];
         style.light = [light, light, light, 255];
         let img = Renderer::cpu().render(&code, &style).unwrap();
-        assert!(animateqr::check(&img, text).passed);
-        let back =
-            image::RgbaImage::from_raw(img.width(), img.height(), img.into_pixels()).unwrap();
-        let g = grey(&back);
-        let (w, h) = (back.width(), back.height());
-        assert_eq!(read_rqrr(&g, w as usize, h as usize).as_deref(), Some(text));
-        assert_eq!(
-            read_rxing(g, w, h).as_deref(),
-            Some(text),
-            "grey {dark} on grey {light}"
-        );
+        let what = format!("grey {dark} on grey {light}");
+        assert_eq!(animateqr::check(&img, text).passed, readable, "{what}");
+        if readable {
+            assert_eq!(
+                common::scan_failures(&img, text),
+                Vec::<String>::new(),
+                "{what}"
+            );
+        } else {
+            let back =
+                image::RgbaImage::from_raw(img.width(), img.height(), img.into_pixels()).unwrap();
+            let (g, w, h) = (grey(&back), back.width(), back.height());
+            assert_eq!(
+                read_rqrr(&g, w as usize, h as usize).as_deref(),
+                Some(text),
+                "{what}"
+            );
+            assert_eq!(
+                read_rxing(g, w, h),
+                None,
+                "{what}: the reason check() fails it"
+            );
+        }
     }
 }

@@ -9,21 +9,34 @@ pub struct ScanReport {
     pub passed: bool,
     /// The first text a QR code in the image decoded to, if any.
     pub decoded_text: Option<String>,
+    /// The check failed on a code that decodes but whose colours are too
+    /// close in brightness to count (see [`check`]).
+    pub low_contrast: bool,
 }
+
+/// The light colour must be at least 2.5 times as bright as the dark one
+/// (`light * 2 >= dark * 5`). ZXing-based readers (many Android scanner apps,
+/// zxing-js) give a flat patch a threshold of half its darkest value, so on a
+/// clean image the inside of a dark module reads as light unless the light
+/// colour is about twice as bright; 2.5 leaves room for blur and JPEG.
+const MIN_RATIO_TIMES_2: u32 = 5;
 
 /// Decodes `image` with a reference QR decoder and reports whether it reads
 /// back as `expected_text`. Strong evidence a code scans, not a promise
 /// about every phone camera.
 ///
-/// A code whose darkest and lightest 2% of pixels differ in brightness by
-/// less than 20% counts as unreadable: software reads such faint codes,
-/// phone cameras often don't.
+/// A code counts as unreadable, and sets `low_contrast`, when its darkest and
+/// lightest 2% of pixels differ in brightness by less than 20% (software
+/// reads such faint codes, phone cameras often don't), or when its light
+/// pixels are less than 2.5 times as bright as its dark ones (ZXing-based
+/// readers miss those).
 pub fn check(image: &Image, expected_text: &str) -> ScanReport {
     if image.width() == 0 || image.height() == 0 {
         // nothing to decode (and rqrr panics on an empty side)
         return ScanReport {
             passed: false,
             decoded_text: None,
+            low_contrast: false,
         };
     }
     let grey: Vec<u8> = image
@@ -38,7 +51,7 @@ pub fn check(image: &Image, expected_text: &str) -> ScanReport {
             luma([c(p[0]), c(p[1]), c(p[2]), 255])
         })
         .collect();
-    let mut decoded_text = None;
+    let (mut decoded_text, mut low_contrast) = (None, false);
     // rqrr's adaptive threshold misses some codes with soft edges, so retry
     // on a copy split at mid-grey.
     let split: Vec<u8> = grey
@@ -46,11 +59,14 @@ pub fn check(image: &Image, expected_text: &str) -> ScanReport {
         .map(|&v| if v < 128 { 0 } else { 255 })
         .collect();
     for buf in [&grey, &split] {
-        for text in decode_all(buf, &grey, image.width() as usize) {
+        let (texts, low) = decode_all(buf, &grey, image.width() as usize);
+        low_contrast |= low;
+        for text in texts {
             if text == expected_text {
                 return ScanReport {
                     passed: true,
                     decoded_text: Some(text),
+                    low_contrast: false,
                 };
             }
             decoded_text.get_or_insert(text);
@@ -59,25 +75,33 @@ pub fn check(image: &Image, expected_text: &str) -> ScanReport {
     ScanReport {
         passed: false,
         decoded_text,
+        low_contrast,
     }
 }
 
-/// Texts of the codes rqrr finds in `buf`, skipping any whose area of the
-/// original `grey` image is too faint for a phone camera.
-fn decode_all(buf: &[u8], grey: &[u8], w: usize) -> Vec<String> {
+/// Texts of the codes rqrr finds in `buf`, and whether a code that decodes
+/// was skipped because its colours in the original `grey` image are too close.
+fn decode_all(buf: &[u8], grey: &[u8], w: usize) -> (Vec<String>, bool) {
     let h = grey.len() / w;
     let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| buf[y * w + x]);
-    prepared
-        .detect_grids()
-        .iter()
-        .filter(|g| contrast(grey, w, &g.bounds) >= MIN_CONTRAST)
-        .filter_map(|g| g.decode().ok().map(|(_, text)| text))
-        .collect()
+    let (mut texts, mut low_contrast) = (Vec::new(), false);
+    for grid in prepared.detect_grids() {
+        let decoded = grid.decode().ok().map(|(_, text)| text);
+        let (dark, light) = levels(grey, w, &grid.bounds);
+        let distinct = light.saturating_sub(dark) >= MIN_CONTRAST
+            && light as u32 * 2 >= dark as u32 * MIN_RATIO_TIMES_2;
+        match decoded {
+            Some(text) if distinct => texts.push(text),
+            Some(_) => low_contrast = true,
+            None => {}
+        }
+    }
+    (texts, low_contrast)
 }
 
-/// Brightness gap between the darkest and lightest 2% of the pixels inside
-/// `bounds`, so a few stray pixels cannot make a faint code look sharp.
-fn contrast(grey: &[u8], w: usize, bounds: &[rqrr::Point; 4]) -> u8 {
+/// Brightness of the darkest and lightest 2% of the pixels inside `bounds`,
+/// so a few stray pixels cannot make a faint code look sharp.
+fn levels(grey: &[u8], w: usize, bounds: &[rqrr::Point; 4]) -> (u8, u8) {
     let h = grey.len() / w;
     let span = |v: fn(&rqrr::Point) -> i32, max: usize| {
         let vs = bounds
@@ -96,7 +120,7 @@ fn contrast(grey: &[u8], w: usize, bounds: &[rqrr::Point; 4]) -> u8 {
     let cut = (x1 - x0 + 1) * (y1 - y0 + 1) / 50;
     let dark = past_cut(&hist, cut, 0..256);
     let light = past_cut(&hist, cut, (0..256).rev());
-    light.saturating_sub(dark) as u8
+    (dark as u8, light as u8)
 }
 /// The first brightness, walking in `order`, that more than `cut` pixels
 /// reach.
@@ -113,13 +137,13 @@ fn past_cut(hist: &[usize; 256], cut: usize, order: impl Iterator<Item = usize>)
 
 #[cfg(test)]
 mod tests {
-    use super::contrast;
+    use super::levels;
     use rqrr::Point;
 
-    /// Reference for `contrast`, written the slow obvious way: list every
+    /// Reference for `levels`, written the slow obvious way: list every
     /// pixel of the box around `bounds` (clamped to the image), sort them,
-    /// and take the gap between the values n/50 places in from each end.
-    fn sorted_gap(grey: &[u8], w: usize, bounds: &[Point; 4]) -> u8 {
+    /// and take the values n/50 places in from each end.
+    fn sorted_levels(grey: &[u8], w: usize, bounds: &[Point; 4]) -> (u8, u8) {
         let h = grey.len() / w;
         let inside = |x: i32, y: i32| {
             let xs = bounds.iter().map(|p| p.x.clamp(0, w as i32 - 1));
@@ -137,7 +161,7 @@ mod tests {
         }
         px.sort();
         let cut = px.len() / 50;
-        px[px.len() - 1 - cut] - px[cut]
+        (px[cut], px[px.len() - 1 - cut])
     }
 
     #[test]
@@ -148,14 +172,18 @@ mod tests {
             grey[..stray].fill(0);
             grey[100 - stray..].fill(255);
             let corners = [(0, 0), (9, 0), (9, 9), (0, 9)].map(|(x, y)| Point { x, y });
-            contrast(&grey, 10, &corners)
+            levels(&grey, 10, &corners)
         };
-        assert_eq!(with(2), 0, "2 stray pixels at each end are ignored");
-        assert_eq!(with(3), 255, "3 at each end are not");
+        assert_eq!(
+            with(2),
+            (128, 128),
+            "2 stray pixels at each end are ignored"
+        );
+        assert_eq!(with(3), (0, 255), "3 at each end are not");
     }
 
     #[test]
-    fn contrast_matches_the_sorted_reference() {
+    fn levels_match_the_sorted_reference() {
         let mut seed = 0x2545_f491_4f6c_dd1du64;
         let mut next = |n: u64| {
             seed ^= seed << 13;
@@ -171,8 +199,8 @@ mod tests {
             let mut at = |n: usize| next(n as u64 + 16) as i32 - 8;
             let bounds = [(); 4].map(|_| Point { x: at(w), y: at(h) });
             assert_eq!(
-                contrast(&grey, w, &bounds),
-                sorted_gap(&grey, w, &bounds),
+                levels(&grey, w, &bounds),
+                sorted_levels(&grey, w, &bounds),
                 "case {case}: {w}x{h} {bounds:?}"
             );
         }

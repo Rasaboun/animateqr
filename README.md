@@ -115,6 +115,13 @@ than the dark one (20% is the lowest passing contrast grade in ISO/IEC 15415). A
 `check()` fails any code whose darkest and lightest pixels, measured within the code itself, differ by less than 20%,
 because software decoders read faint codes that phone cameras often miss.
 
+`check()` also fails a code whose light colour is less than 2.5 times as bright as its dark
+one, for example a mid-tone blue such as `#3b82f6` on white. Such codes can be drawn, and
+most phone cameras likely read them, but ZXing-based readers (many Android scanner apps and
+the zxing-js browser library) miss them when reading a saved image. `ScanReport::low_contrast`
+tells you when this or the 20% rule is why a check failed. For the widest support, use a
+darker dark colour.
+
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
 size or lighting. Smaller dots than the default (`dot_ratio` below 0.6) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.

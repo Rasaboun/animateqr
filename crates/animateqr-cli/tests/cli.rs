@@ -184,7 +184,7 @@ fn failed_checks_exit_2_and_name_what_failed() {
     let faint_png = d.path().join("faint.png");
     faint.save(&faint_png).unwrap();
     let err = stderr(cli().arg("check").arg(&faint_png).arg("hello").assert());
-    assert!(err.contains("has no readable code"), "{err}");
+    assert!(err.contains("colours are too close in brightness"), "{err}");
     // a code that fails its own check is still written, then exits 2:
     // tiny dots over noise survive PNG but not JPEG at quality 1
     let mut seed = 7u32;

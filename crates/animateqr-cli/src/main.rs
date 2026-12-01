@@ -247,6 +247,10 @@ fn failure(report: ScanReport, what: &str) -> Option<String> {
     match (report.passed, report.decoded_text) {
         (true, _) => None,
         (false, Some(t)) => Some(format!("{what} reads as {t:?}")),
+        (false, None) if report.low_contrast => Some(format!(
+            "{what} has a code, but its colours are too close in brightness for many \
+             scanners: make the dark colour darker or the light colour lighter"
+        )),
         (false, None) => Some(format!("{what} has no readable code")),
     }
 }
