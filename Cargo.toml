@@ -9,3 +9,8 @@ rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Rasaboun/animateqr"
 authors = ["The animateqr contributors"]
+
+# Tests decode many images with rqrr, rxing and image; optimising dependencies
+# makes the suite several times faster without changing any result.
+[profile.dev.package."*"]
+opt-level = 2
