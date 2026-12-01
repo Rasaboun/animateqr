@@ -109,3 +109,24 @@ fn stray_pixels_do_not_make_a_faint_code_pass() {
     let noisy = Image::from_rgba(faint.width(), faint.height(), px).unwrap();
     assert!(!check(&noisy, text).passed);
 }
+
+#[test]
+fn check_passes_a_small_sharp_code_in_a_large_image() {
+    // A crisp code covering about 1% of a white canvas: contrast must be
+    // measured on the code, not on the whole image.
+    let text = "https://example.com";
+    let code = render(text, EcLevel::M);
+    let side = code.width() * 9;
+    let mut canvas = Image::new(side, side, [255, 255, 255, 255]).into_pixels();
+    let (w, x0) = (
+        code.width() as usize,
+        (side as usize - code.width() as usize) / 2,
+    );
+    for y in 0..w {
+        let row = &code.pixels()[y * w * 4..(y + 1) * w * 4];
+        let at = ((x0 + y) * side as usize + x0) * 4;
+        canvas[at..at + w * 4].copy_from_slice(row);
+    }
+    let canvas = Image::from_rgba(side, side, canvas).unwrap();
+    assert!(check(&canvas, text).passed);
+}
