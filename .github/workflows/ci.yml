@@ -49,7 +49,7 @@ jobs:
       - name: Build the static library and link the C smoke test
         shell: bash
         run: |
-          cargo rustc -p animateqr-ffi --lib --crate-type staticlib -- --print native-static-libs 2>&1 | tee build.log
+          cargo rustc --color never -p animateqr-ffi --lib --crate-type staticlib -- --print native-static-libs 2>&1 | tee build.log
           libs=$(sed -n 's/.*native-static-libs: //p' build.log)
           cc crates/animateqr-ffi/tests/c/smoke.c -Icrates/animateqr-ffi/include target/debug/libanimateqr_ffi.a $libs -o smoke
           ./smoke
