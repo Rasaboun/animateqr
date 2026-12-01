@@ -132,8 +132,12 @@ pub struct ScanReport {
     pub low_contrast: bool,
 }
 
-/// Everything that can go wrong, one case per core error.
+/// Everything that can go wrong, one case per core error. Swift and Kotlin
+/// see each case with one `message`: the core's own wording (a "flat" error,
+/// because a field named `message` would clash with Kotlin's
+/// `Throwable.message`).
 #[derive(uniffi::Error, Clone, Debug, PartialEq)]
+#[uniffi(flat_error)]
 pub enum AnimateqrError {
     /// An option is out of range; the message names it.
     InvalidOption { message: String },

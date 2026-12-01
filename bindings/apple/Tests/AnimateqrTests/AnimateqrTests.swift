@@ -100,7 +100,7 @@ final class AnimateqrTests: XCTestCase {
         }
         let long = String(repeating: "a", count: 3000)
         XCTAssertThrowsError(try generate(text: long, options: Options(), format: .png)) { e in
-            XCTAssertEqual(e as? AnimateqrError, .DataTooLong)
+            guard case AnimateqrError.DataTooLong = e else { return XCTFail("\(e)") }
         }
         XCTAssertThrowsError(try generate(text: "hello", options: Options(modulePx: 0), format: .png)) { e in
             guard case AnimateqrError.InvalidOption(let message) = e else { return XCTFail("\(e)") }
@@ -142,7 +142,9 @@ final class AnimateqrTests: XCTestCase {
         try w.pushFrame(rgba: fixture("frame0.rgba"), width: 40, height: 30, delayMs: 30)
         _ = try w.finish()
         XCTAssertThrowsError(try w.finish()) { e in
-            XCTAssertEqual(e as? AnimateqrError, .InvalidOption(message: "GIF writer is already finished"))
+            XCTAssertEqual(
+                e as? AnimateqrError,
+                .InvalidOption(message: "invalid option: GIF writer is already finished"))
         }
     }
 }
