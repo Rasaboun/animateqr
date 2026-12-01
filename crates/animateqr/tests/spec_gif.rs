@@ -12,9 +12,9 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed};
 
 const TEXT: &str = "hello";
-// ISO/IEC 18004:2015 Table 7: version 1-M holds 14 bytes in byte mode, so the
-// 5-byte "hello" is version 1 at the default level M; Table 1: version 1 is
-// 21 × 21 modules.
+// ISO/IEC 18004 data capacity table: version 1-M holds 14 bytes in byte mode, so
+// the 5-byte "hello" is version 1 at the default level M; a version-V symbol is
+// 17 + 4 × V modules wide (ISO/IEC 18004 "Symbol versions and sizes"): 21.
 const MODULES: u32 = 21;
 // Non-default QR colours with three distinct channels each, so a swapped
 // channel, a swapped dark/light or a nearest-colour mapping shows up.
@@ -145,8 +145,7 @@ fn writer_writes_one_full_size_frame_per_push() {
     }
 }
 
-// Delays are stored in hundredths of a second, rounded half up and clamped
-// to 2..=65535, even for the largest possible millisecond value.
+// Frame delays become hundredths of a second, rounded half up, kept within 2..=65535.
 #[test]
 fn writer_delays_round_and_clamp() {
     // design (plan task 9): cs = ((ms + 5) / 10) clamped to 2..=65535
@@ -173,8 +172,7 @@ fn writer_delays_round_and_clamp() {
     assert_eq!(got, want);
 }
 
-// The animation loops forever by default, and `repeat: Some(n)` makes it
-// repeat n times (Some(0) plays once).
+// The animation loops forever by default; `repeat: Some(n)` repeats it n times.
 #[test]
 fn writer_loop_setting_is_written_as_documented() {
     let netscape = |bytes: &[u8]| {
@@ -200,8 +198,7 @@ fn writer_loop_setting_is_written_as_documented() {
     }
 }
 
-// In colour mode every frame carries its own 256-colour palette whose last two
-// slots, 254 and 255, are exactly the QR dark and light colours.
+// Every frame's own palette holds the exact QR dark and light colours in slots 254 and 255.
 #[test]
 fn writer_palette_reserves_exact_qr_colours() {
     let d = read_gif(&write_gif(
@@ -218,14 +215,13 @@ fn writer_palette_reserves_exact_qr_colours() {
     }
 }
 
-// ISO/IEC 18004:2015 6.3.3.1: a finder pattern is a 7×7 dark square, a 5×5 light
+// ISO/IEC 18004 "Finder pattern": a finder pattern is a 7×7 dark square, a 5×5 light
 // square and a 3×3 dark square, at the top-left, top-right and bottom-left.
 fn finder_is_dark(mx: u32, my: u32) -> bool {
     mx.abs_diff(3).max(my.abs_diff(3)) != 2
 }
 
-// Every pixel of the three finder patterns is exactly the QR dark colour (and
-// the light ring exactly the light colour) in every frame, whatever the picture.
+// The three finder patterns keep the exact QR colours in every frame, whatever the picture.
 #[test]
 fn writer_finder_patterns_keep_exact_qr_colours_in_every_frame() {
     let (qz, mp) = (4, 8); // Style::default quiet zone and module size (design 6.2/6.3)
@@ -261,8 +257,7 @@ fn writer_finder_patterns_keep_exact_qr_colours_in_every_frame() {
     }
 }
 
-// A frame shows its own picture: different pictures give different frames,
-// and the same picture pushed again gives the same frame.
+// Different pictures give different frames; the same picture again gives the same frame.
 #[test]
 fn writer_frames_follow_their_own_picture() {
     let frames = [
@@ -276,8 +271,7 @@ fn writer_frames_follow_their_own_picture() {
     assert!(d.frames[0].rgba == d.frames[2].rgba);
 }
 
-// Every frame of a short animation in custom colours scans with both
-// reference decoders, also after the three degradations.
+// Every frame of a short animation in custom colours scans, also after degradations.
 #[test]
 fn writer_short_animation_scans_every_frame() {
     let frames = [
@@ -372,9 +366,7 @@ fn pattern(n: usize, colours: u8, mut seed: u32) -> Vec<u8> {
         .collect()
 }
 
-// The library's GIF reader draws every frame exactly like the image crate's
-// decoder does: frame offsets, all disposal kinds, transparency, local
-// palettes, interlacing and zero delays.
+// The GIF reader draws every frame like the image crate does, on a GIF using every feature.
 #[test]
 fn gif_frames_match_image_crate_on_every_feature() {
     // red, green, blue, white
@@ -472,8 +464,7 @@ proptest! {
         ..Config::default()
     })]
 
-    // On random small GIFs, the library's reader and the image crate's
-    // decoder give the same frames, pixel for pixel, with the same delays.
+    // On random GIFs the reader gives the same frames and delays as the image crate.
     #[test]
     fn gif_frames_match_image_crate_on_random_gifs(seed in any::<u64>()) {
         let (bytes, n) = random_gif(seed);
@@ -483,9 +474,7 @@ proptest! {
 
 // -------------------------------------------------------------- gif_from_gif
 
-// Turning a GIF into an art-code GIF keeps one output frame per input frame,
-// carries the delays over (clamped to at least 2 hundredths), and every
-// output frame scans.
+// gif_from_gif keeps every frame and its delay (at least 2 hundredths), and every frame scans.
 #[test]
 fn gif_from_gif_keeps_frames_and_delays_and_scans() {
     // four full-screen frames, each a different stripe pattern
@@ -560,8 +549,7 @@ fn small_frame(left: u16, top: u16, width: u16, height: u16) -> InFrame {
     }
 }
 
-// A GIF with exactly the frame limit reads fully; one frame more is refused
-// at that frame.
+// A GIF with exactly the frame limit reads fully; one frame more is refused.
 #[test]
 fn gif_frames_frame_limit_is_inclusive() {
     let global = [0, 0, 0, 255, 255, 255];
@@ -573,8 +561,7 @@ fn gif_frames_frame_limit_is_inclusive() {
     assert_eq!(outcomes(&bytes, &l), ["ok", "ok", "limit"]);
 }
 
-// Each GIF frame costs its own declared size plus the whole screen against
-// the total-pixel budget; reaching the budget exactly is allowed.
+// Each frame costs its own size plus the screen size; reaching the budget exactly is allowed.
 #[test]
 fn gif_frames_pixel_budget_charges_frame_plus_screen() {
     // Rule from the task brief and tests/gif_input.rs: a frame costs its
@@ -603,8 +590,7 @@ fn gif_frames_pixel_budget_charges_frame_plus_screen() {
     }
 }
 
-// The GIF writer accepts exactly `max_frames` frames and exactly
-// `max_total_pixels` input pixels, and refuses one more.
+// The GIF writer accepts exactly the frame and pixel limits and refuses one more.
 #[test]
 fn writer_input_limits_are_inclusive() {
     let push_all = |limits: Limits, pics: &[Picture]| {
