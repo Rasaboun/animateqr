@@ -13,6 +13,23 @@ async fn generate_png_scans() {
     let r = check(png.into(), "hello".into()).await.unwrap();
     assert_eq!(js_sys::Reflect::get(&r, &"passed".into()).unwrap(), true);
 }
+// check() reports low contrast for a mid-tone blue on white, as every other platform does.
+#[wasm_bindgen_test]
+async fn check_reports_low_contrast() {
+    let field = |r: &wasm_bindgen::JsValue, k: &str| js_sys::Reflect::get(r, &k.into()).unwrap();
+    for (json, passed, low) in [
+        (r#"{"dark":[59,130,246,255]}"#, false, true),
+        ("{}", true, false),
+    ] {
+        let png = generate("hello".into(), opts(json), "png".into(), None)
+            .await
+            .unwrap();
+        let r = check(png.into(), "hello".into()).await.unwrap();
+        assert_eq!(field(&r, "passed"), passed, "{json}");
+        assert_eq!(field(&r, "lowContrast"), low, "{json}");
+    }
+}
+
 #[wasm_bindgen_test]
 async fn same_bytes_as_native() {
     let png = generate("hello".into(), opts("{}"), "png".into(), None)

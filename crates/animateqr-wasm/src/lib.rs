@@ -20,7 +20,7 @@ export type Options = {
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
   repeat?: number;
 };
-export type ScanReport = { passed: boolean; decodedText: string | null };
+export type ScanReport = { passed: boolean; decodedText: string | null; lowContrast: boolean };
 "#;
 
 /// The JS options object; absent fields keep the core defaults.
@@ -314,8 +314,9 @@ fn finished() -> JsValue {
 }
 
 /// Decodes a PNG/JPEG/GIF/WebP image and reports whether its QR code reads
-/// back as `expectedText`: `{ passed, decodedText }`, where `decodedText` is
-/// null when nothing decoded.
+/// back as `expectedText`: `{ passed, decodedText, lowContrast }`, where
+/// `decodedText` is null when nothing decoded and `lowContrast` says the check
+/// failed on a code whose colours are too close in brightness.
 #[cfg(feature = "scan-check")]
 #[wasm_bindgen(unchecked_return_type = "ScanReport")]
 pub async fn check(
@@ -332,5 +333,6 @@ pub async fn check(
     js_sys::Reflect::set(&out, &"passed".into(), &report.passed.into())?;
     let text = report.decoded_text.map_or(JsValue::NULL, JsValue::from);
     js_sys::Reflect::set(&out, &"decodedText".into(), &text)?;
+    js_sys::Reflect::set(&out, &"lowContrast".into(), &report.low_contrast.into())?;
     Ok(out.into())
 }
