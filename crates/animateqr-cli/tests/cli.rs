@@ -185,6 +185,37 @@ fn failed_checks_exit_2_and_name_what_failed() {
     faint.save(&faint_png).unwrap();
     let err = stderr(cli().arg("check").arg(&faint_png).arg("hello").assert());
     assert!(err.contains("has no readable code"), "{err}");
+    // a code that fails its own check is still written, then exits 2:
+    // tiny dots over noise survive PNG but not JPEG at quality 1
+    let mut seed = 7u32;
+    let noise = image::GrayImage::from_fn(256, 256, |_, _| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        image::Luma([if seed >> 31 == 1 { 255 } else { 0 }])
+    });
+    let noise_png = d.path().join("noise.png");
+    noise.save(&noise_png).unwrap();
+    let lossy = d.path().join("lossy.jpg");
+    let art = |out: &std::path::Path| {
+        let mut c = cli();
+        c.args(["art", "https://example.com/a/fairly/long/path?with=query"])
+            .arg("--picture")
+            .arg(&noise_png)
+            .args([
+                "--dot-ratio",
+                "0.2",
+                "--jpeg-quality",
+                "1",
+                "--ec",
+                "L",
+                "-o",
+            ])
+            .arg(out);
+        c
+    };
+    let err = stderr(art(&lossy).assert());
+    assert!(err.contains("image has no readable code"), "{err}");
+    assert!(lossy.exists());
+    art(&lossy).arg("--no-check").assert().success();
     // and drawing in those colours is refused before any file is written
     let refused = d.path().join("f.png");
     cli()
