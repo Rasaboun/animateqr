@@ -11,6 +11,14 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+# The lib's libtest harness would reject criterion flags such as --quick.
+[lib]
+bench = false
+
+[[bench]]
+name = "render"
+harness = false
+
 [features]
 default = ["png", "jpeg", "svg", "gif", "scan-check"]
 png = ["image/png"]
@@ -36,3 +44,4 @@ crc32fast = "1"
 gif = "0.14"
 sha2 = "0.10"
 resvg = { version = "0.50", default-features = false, features = ["raster-images"] }
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
