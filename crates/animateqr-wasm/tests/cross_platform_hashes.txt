@@ -2,7 +2,7 @@
 # tests/cross_platform.rs checks the native build against this file and
 # tests/node.rs checks the WebAssembly build, so both passing means both
 # platforms write the same bytes. After an intended output change run
-# BLESS=1 cargo test -p animateqr-wasm --test cross_platform
+# ANIMATEQR_BLESS=1 cargo test -p animateqr-wasm --test cross_platform
 picture_input ae9c17b92b11479bdf8c64b00b742279829018f2ab39a2795e833a5fc0213ec5
 png_default c87128fd774da5382289668575030077ee1fcb2cc172c21281455cb7c9e2172d
 jpeg_default e4af771e2f71514999b701492137c8d84005f2d62f22ef35f8541fa21c301ba5

@@ -286,6 +286,47 @@ fn writer_short_animation_scans_every_frame() {
     }
 }
 
+// In black-and-white mode each frame has a 2-colour palette, dark then light,
+// and is pixel for pixel the still mono drawing of the same picture.
+#[test]
+fn writer_mono_frames_are_exactly_the_two_qr_colours() {
+    let mut art = ArtOptions::default();
+    art.color = ColorMode::Mono;
+    let pictures = [
+        fixture("light_photo"),
+        fixture("detailed"),
+        fixture("transparent"),
+    ];
+    let mut w = Renderer::cpu()
+        .gif_writer(&code(), &style(), &art, Vec::new(), &GifOptions::default())
+        .unwrap();
+    for p in &pictures {
+        w.push_frame(p, 100).unwrap();
+    }
+    let d = read_gif(&w.finish().unwrap());
+    assert_eq!(d.frames.len(), 3);
+    for (i, p) in pictures.iter().enumerate() {
+        let f = &d.frames[i];
+        let palette = [&DARK[..3], &LIGHT[..3]].concat();
+        assert_eq!(f.palette.as_deref(), Some(&palette[..]), "frame {i}");
+        let still = Renderer::cpu()
+            .render_art(&code(), &style(), p, &art)
+            .unwrap();
+        assert!(
+            f.rgba == still.pixels(),
+            "frame {i} differs from the still drawing"
+        );
+        for (k, px) in still.pixels().chunks(4).enumerate() {
+            assert_eq!(
+                f.indices[k],
+                u8::from(px != DARK),
+                "frame {i} pixel {k} index"
+            );
+        }
+        common::assert_scans(&frame_image(&d, i), TEXT);
+    }
+}
+
 // --------------------------------------------- GifFrames vs the image crate
 
 /// One frame of a test GIF, written with the `gif` crate.

@@ -289,58 +289,7 @@ fn version_is_1_to_40() {
     }
 }
 
-// Text that fills a QR code exactly is encoded (and reads back), and one byte more is refused with DataTooLong, at every error-correction level.
-#[test]
-fn text_one_byte_too_long_is_data_too_long() {
-    use EcLevel::*;
-    // Byte-mode capacities, ISO/IEC 18004:2015 Table 7 (cross-checked with
-    // thonky.com's capacity table; 40-L also with Wikipedia "QR code").
-    // Version 1 checked by hand from its data codewords (19, 16, 13, 9):
-    // 4 mode bits + 8 count bits + 8 per byte must fit, e.g. 1-L:
-    // (19 * 8 - 12) / 8 = 17.5, so 17 bytes. Lowercase letters keep the
-    // encoder in byte mode (they are not in the alphanumeric set).
-    let cases = [
-        (L, Some(1), 17),
-        (M, Some(1), 14),
-        (Q, Some(1), 11),
-        (H, Some(1), 7),
-        (L, None, 2953),
-        (M, None, 2331),
-        (Q, None, 1663),
-        (H, None, 1273),
-    ];
-    for (ec, version, cap) in cases {
-        let o = opts(ec, version);
-        let fits = "a".repeat(cap);
-        let c = Code::encode(&fits, &o)
-            .unwrap_or_else(|e| panic!("{ec:?} {version:?}: {cap} bytes refused: {e:?}"));
-        assert_eq!(c.version(), version.unwrap_or(40), "{ec:?} {cap} bytes");
-        assert_eq!(read_back(&c), fits, "{ec:?} {version:?}");
-        assert_eq!(
-            Code::encode(&"a".repeat(cap + 1), &o).unwrap_err(),
-            Error::DataTooLong,
-            "{ec:?} {version:?}: {} bytes",
-            cap + 1
-        );
-    }
-}
-
-// Digits and upper-case text use the denser QR modes, so the biggest code holds 7089 digits or 4296 upper-case characters, and one more is DataTooLong.
-#[test]
-fn numeric_and_alphanumeric_capacity_at_40_l() {
-    // ISO/IEC 18004:2015 Table 7, version 40-L (also thonky.com, Wikipedia).
-    for (unit, cap) in [("9", 7089), ("A", 4296)] {
-        let o = opts(EcLevel::L, None);
-        let c = Code::encode(&unit.repeat(cap), &o)
-            .unwrap_or_else(|e| panic!("{cap} x {unit:?} refused: {e:?}"));
-        assert_eq!(c.version(), 40);
-        assert_eq!(read_back(&c), unit.repeat(cap));
-        assert_eq!(
-            Code::encode(&unit.repeat(cap + 1), &o).unwrap_err(),
-            Error::DataTooLong
-        );
-    }
-}
+// Capacities at every version and level: tests/spec_encoding.rs.
 
 // Empty text is refused with InvalidOption naming the text; a single character is fine.
 #[test]
@@ -466,7 +415,9 @@ fn check_limits_fit_the_largest_code() {
         s.quiet_zone = 16;
     });
     let drawn = svg(&big, &s).unwrap();
-    assert!(drawn.contains(r#"width="6688" height="6688""#));
+    let tree = resvg::usvg::Tree::from_str(&drawn, &Default::default()).unwrap();
+    let size = tree.size().to_int_size();
+    assert_eq!((size.width(), size.height()), (6688, 6688));
 
     let l = Limits::for_check();
     for (w, h) in [(6688, 1), (1, 6688)] {

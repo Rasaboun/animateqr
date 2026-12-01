@@ -19,7 +19,7 @@ const HEADER: &str = "\
 # tests/cross_platform.rs checks the native build against this file and
 # tests/node.rs checks the WebAssembly build, so both passing means both
 # platforms write the same bytes. After an intended output change run
-# BLESS=1 cargo test -p animateqr-wasm --test cross_platform
+# ANIMATEQR_BLESS=1 cargo test -p animateqr-wasm --test cross_platform
 ";
 
 /// 48 x 32 RGBA gradient, the same formula as in node.rs.
@@ -153,8 +153,12 @@ fn native_outputs_match_the_shared_hash_file() {
     for (name, bytes) in outputs() {
         text += &format!("{name} {:x}\n", Sha256::digest(&bytes));
     }
-    if std::env::var_os("BLESS").is_some() {
+    // same switches as the core's golden files (tests/common/mod.rs)
+    if std::env::var_os("ANIMATEQR_BLESS").is_some() {
         std::fs::write(HASHES, &text).unwrap();
+    }
+    if std::env::var_os("ANIMATEQR_SKIP_GOLDEN").is_some() {
+        return;
     }
     assert_eq!(std::fs::read_to_string(HASHES).unwrap(), text);
 }

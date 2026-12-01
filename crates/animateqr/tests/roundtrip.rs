@@ -184,10 +184,11 @@ const MIN_RATIO: f64 = 2.2;
 proptest! {
     #![proptest_config(config())]
 
-    // Any text, error-correction level, module size, quiet zone, colour pair
-    // whose light colour is at least 2.2 times as bright as the dark one
-    // (including a transparent background) and output format (PNG, JPEG or
-    // SVG) reads back as exactly the same text with both decoders.
+    // Any text, error-correction level, module size, quiet zone and colour
+    // pair whose light colour is at least 2.2 times as bright as the dark one
+    // (including a transparent background), written as PNG, as JPEG and as
+    // SVG, reads back as exactly the same text with both decoders. Colours
+    // are limited to that ratio until the rxing gap below is decided.
     #[test]
     fn every_output_reads_back_as_the_exact_text(
         text in texts(),
@@ -195,15 +196,17 @@ proptest! {
         module_px in 4u32..=32,
         quiet_zone in 4u32..=16,
         colours in colours(MIN_RATIO),
-        format in formats(),
+        jpeg_quality in 75u8..=100,
     ) {
-        round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+        for format in [Format::Png, Format::Jpeg(jpeg_quality), Format::Svg] {
+            round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+        }
     }
 
     // The same with every colour pair the library accepts (light at least 20%
     // brighter than dark), as the README's contrast rule promises.
     #[test]
-    #[ignore = "BUG: colour pairs that pass the 20% rule but whose light colour is under ~2x the dark one's brightness do not read with rxing (ZXing)"]
+    #[ignore = "DECISION PENDING: colour pairs that pass the 20% rule but whose light colour is under ~2x the dark one's brightness do not read with rxing (ZXing)"]
     fn every_accepted_colour_pair_reads_back(
         text in texts(),
         ec in levels(),
@@ -220,7 +223,7 @@ proptest! {
 // gap, twice the 20% rule, and the library's own check() passes it, yet rxing
 // finds no code. So does grey 164 on white.
 #[test]
-#[ignore = "BUG: grey 120 on grey 231 (43% contrast) passes validation and check() but rxing cannot read it"]
+#[ignore = "DECISION PENDING: grey 120 on grey 231 (43% contrast) passes validation and check() but rxing cannot read it"]
 fn a_grey_on_grey_code_reads_with_both_decoders() {
     let text = "https://example.com/abc";
     let code = Code::encode(text, &EncodeOptions::default()).unwrap();

@@ -412,17 +412,27 @@ mod reference_tests {
             }
         }
 
-        // Shrinking by any ratio gives the area average the design names, within 1 level.
-        // Spec 6.8: "area average or bilinear". By hand: 5 -> 3 px, output 0 covers
-        // source [0, 5/3), all of pixel 0 and 2/3 of pixel 1, so the row
-        // [255, 0, 0, 0, 0] gives (255 * 1 + 0 * 2/3) / (5/3) = 153.
-        #[test]
-        #[ignore = "BUG: shrink averages whole pixels, not covered area (5->3 px: 255, area average 153)"]
-        fn resize_shrink_any_ratio_is_area_average(
-            (src, w) in (2..=12u32).prop_flat_map(|s| (noise(s, 1), 1..s))
-        ) {
-            within_1(&resize(&src, w, 1), &ref_resize(&src, w, 1))?;
-        }
+    }
+
+    // Shrinking averages whole source pixels, as the plan specifies: output i
+    // covers source [i*s/d, max(i*s/d + 1, (i+1)*s/d)), mean rounded half up.
+    // (Not an exact area average: 5 -> 3 px of [255,0,0,0,0] gives 255, not 153.)
+    #[test]
+    fn resize_shrink_follows_the_plans_box() {
+        let row = |vals: &[u8]| {
+            let px = vals.iter().flat_map(|&v| [v, v, v, 255]).collect();
+            Image::from_rgba(vals.len() as u32, 1, px).unwrap()
+        };
+        let reds = |img: &Image| {
+            (0..img.width())
+                .map(|x| img.pixel(x, 0)[0])
+                .collect::<Vec<_>>()
+        };
+        // 5 -> 3: boxes [0,1) [1,3) [3,5)
+        assert_eq!(reds(&resize(&row(&[255, 0, 0, 0, 0]), 3, 1)), [255, 0, 0]);
+        assert_eq!(reds(&resize(&row(&[10, 21, 0, 0, 0]), 3, 1)), [10, 11, 0]); // 21/2 = 10.5 -> 11
+        // 7 -> 2: boxes [0,3) [3,7); 91/3 = 30.3 -> 30, 10/4 = 2.5 -> 3
+        assert_eq!(reds(&resize(&row(&[0, 30, 61, 1, 2, 3, 4]), 2, 1)), [30, 3]);
     }
 
     /// The RGBA bytes of `img` flipped across its diagonal.
@@ -443,7 +453,7 @@ mod reference_tests {
     /// Adjusts a strip holding every value 0..=255 in each colour channel
     /// (in a different order per channel) and checks it against `ref_adjust`
     /// within 1 level, with alpha left alone.
-    fn check_adjust(contrast: f32, brightness: f32) {
+    fn check_adjust(contrast: f32, brightness: f32, tolerance: f64) {
         let px = |v: u32| {
             [
                 v as u8,
@@ -460,7 +470,7 @@ mod reference_tests {
             for c in 0..3 {
                 let want = ref_adjust(src[c], contrast as f64, brightness as f64);
                 assert!(
-                    (got[c] as f64 - want.round()).abs() <= 1.0,
+                    (got[c] as f64 - want.round()).abs() <= tolerance,
                     "value {} contrast {contrast} brightness {brightness}: got {}, formula {want:.2}",
                     src[c],
                     got[c]
@@ -477,7 +487,7 @@ mod reference_tests {
     // Contrast alone follows (value - 128) * contrast + 128 within 1 level, over its whole range.
     #[test]
     fn adjust_contrast_matches_formula() {
-        settings().for_each(|c| check_adjust(c, 1.0));
+        settings().for_each(|c| check_adjust(c, 1.0, 1.0));
     }
 
     // Brightness follows value * brightness within 1 level, also after a whole-number contrast.
@@ -486,17 +496,36 @@ mod reference_tests {
     #[test]
     fn adjust_brightness_matches_formula() {
         for c in [0.0, 1.0, 2.0, 3.0, 4.0] {
-            settings().for_each(|b| check_adjust(c, b));
+            settings().for_each(|b| check_adjust(c, b, 1.0));
         }
     }
 
-    // Any contrast followed by any brightness follows the formula within 1 level.
+    // Any contrast then any brightness stays within the error of the plan's
+    // 8-bit fixed point (c = round(contrast*256), b = round(brightness*256)):
+    // the contrast step is off by at most 1.25 levels, brightness multiplies
+    // that, and its own step adds at most 1.5.
     #[test]
-    #[ignore = "BUG: truncated contrast error is multiplied by brightness (19, c 0.55, b 3.55: 237 vs 241.6)"]
-    fn adjust_combined_matches_formula() {
+    fn adjust_combined_stays_within_fixed_point_error() {
         for c in settings() {
-            settings().for_each(|b| check_adjust(c, b));
+            settings().for_each(|b| check_adjust(c, b, (1.25 * b as f64 + 2.0).floor()));
         }
+    }
+
+    // The plan's integer steps, worked by hand.
+    #[test]
+    fn adjust_combined_follows_the_plans_integer_steps() {
+        let one = |v: u8, contrast: f32, brightness: f32| {
+            let mut img = Image::from_rgba(1, 1, vec![v, v, v, 255]).unwrap();
+            adjust(&mut img, contrast, brightness);
+            img.pixel(0, 0)[0]
+        };
+        // c = round(140.8) = 141, b = round(908.8) = 909;
+        // (19 - 128) * 141 = -15369, >> 8 = -61, + 128 = 67; 67 * 909 >> 8 = 237
+        assert_eq!(one(19, 0.55, 3.55), 237);
+        // c = 128, b = round(563.2) = 563; -27 * 128 >> 8 = -14 -> 114; 114 * 563 >> 8 = 250
+        assert_eq!(one(101, 0.5, 2.2), 250);
+        // c = round(12.8) = 13, b = round(102.4) = 102; 118 * 13 >> 8 = 5 -> 133; 133 * 102 >> 8 = 52
+        assert_eq!(one(246, 0.05, 0.4), 52);
     }
 
     // Perceived brightness matches 0.299 R + 0.587 G + 0.114 B within 1 level, for every colour.

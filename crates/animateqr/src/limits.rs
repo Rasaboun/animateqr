@@ -11,7 +11,9 @@ pub struct Limits {
     pub max_height: u32,
     /// Most frames in one animation.
     pub max_frames: u32,
-    /// Most input pixels processed in total (all frames together).
+    /// Most input pixels processed in total (all frames together). Each GIF
+    /// frame counts its own size plus the whole screen, because it is
+    /// decoded and then painted onto a full-screen canvas.
     pub max_total_pixels: u64,
 }
 

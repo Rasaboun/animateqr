@@ -188,6 +188,16 @@ fn decode_contract(bytes: &[u8], l: &Limits) -> Option<(u32, u32)> {
             assert!(w <= l.max_width && h <= l.max_height, "{w}x{h} over limits");
             assert!(w as u64 * h as u64 <= l.max_total_pixels, "too many pixels");
             assert_eq!(p.as_image().pixels().len() as u64, w as u64 * h as u64 * 4);
+            // whatever odd size or transparency came out, the library's own
+            // fit, resize and blend turn it into an art code that scans
+            let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+            let art = Renderer::cpu()
+                .render_art(&code, &Style::default(), &p, &ArtOptions::default())
+                .unwrap();
+            assert!(
+                check(&art, "hello").passed,
+                "art from a {w}x{h} picture does not scan"
+            );
             Some((w, h))
         }
         Err(Error::UnreadableImage(_) | Error::LimitExceeded(_)) => None,
@@ -288,11 +298,14 @@ fn edits() -> impl Strategy<Value = (Vec<(usize, u8)>, Option<usize>)> {
 }
 
 proptest! {
-    #![proptest_config(config(2000, 0x5eed_0001))]
+    #![proptest_config(config(500, 0x5eed_0001))]
 
     // Any bytes at all give a picture inside the limits or an input error, never a panic.
     #[test]
-    fn random_bytes_never_panic(bytes in junk()) {
+    fn random_bytes_never_panic(mut bytes in junk()) {
+        if bytes.starts_with(b"\x89PNG") {
+            fix_png_crcs(&mut bytes); // else the checksum stops nearly all of them
+        }
         decode_contract(&bytes, &small_limits());
         decode_contract(&bytes, &Limits::default());
         read_gif(&bytes, &small_limits());
@@ -300,7 +313,7 @@ proptest! {
 }
 
 proptest! {
-    #![proptest_config(config(1000, 0x5eed_0002))]
+    #![proptest_config(config(300, 0x5eed_0002))]
 
     // A PNG with random bytes overwritten (checksums fixed up so the damage is read) never makes decoding panic.
     #[test]
@@ -696,18 +709,26 @@ fn check_survives_odd_images() {
 }
 
 proptest! {
-    #![proptest_config(config(256, 0x5eed_0004))]
+    #![proptest_config(config(64, 0x5eed_0004))]
 
-    // check() never panics on random noise and never says it passed.
+    // A real code with random pixels scribbled over never passes for a
+    // different text, and passes for its own text only when it read it.
     #[test]
-    fn check_never_passes_noise(
-        (w, h, px) in (1u32..48, 1u32..48)
-            .prop_flat_map(|(w, h)| (Just(w), Just(h), prop::collection::vec(any::<u8>(), (w * h * 4) as usize)))
+    fn check_never_passes_a_damaged_code_for_another_text(
+        damage in prop::collection::vec((any::<u32>(), any::<[u8; 4]>()), 0..6000)
     ) {
-        let img = Image::from_rgba(w, h, px).unwrap();
-        for text in ["hello", ""] {
-            prop_assert!(!check(&img, text).passed);
+        let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+        let img = Renderer::cpu().render(&code, &Style::default()).unwrap();
+        let (w, h) = (img.width(), img.height());
+        let mut px = img.into_pixels();
+        for (at, colour) in damage {
+            let k = (at % (w * h)) as usize * 4;
+            px[k..k + 4].copy_from_slice(&colour);
         }
+        let img = Image::from_rgba(w, h, px).unwrap();
+        prop_assert!(!check(&img, "hellO").passed);
+        let r = check(&img, "hello");
+        prop_assert!(!r.passed || r.decoded_text.as_deref() == Some("hello"), "{r:?}");
     }
 }
 

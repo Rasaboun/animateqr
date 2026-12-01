@@ -120,7 +120,10 @@ fn rejects_bad_art_options() {
 
 /// Runs each case on its own thread (the scan harness is slow) and reports
 /// every failure at once.
-fn assert_all_scan(cases: Vec<(String, Box<dyn Fn() -> Image + Send + Sync + '_>, &str)>) {
+/// A labelled case: how to draw it, and the text it must read as.
+type ScanCase<'a> = (String, Box<dyn Fn() -> Image + Send + Sync + 'a>, &'a str);
+
+fn assert_all_scan(cases: Vec<ScanCase<'_>>) {
     let failures: Vec<String> = std::thread::scope(|s| {
         let running: Vec<_> = cases
             .iter()

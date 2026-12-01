@@ -313,29 +313,40 @@ fn level_version_and_mask_reach_the_symbol() {
         cases.push((Mode::Numeric, v));
         cases.push((Mode::Alphanumeric, v));
     }
-    for (mode, v) in cases {
-        for ec in LEVELS {
-            let t = text(mode, capacity(mode, v, ec));
-            let code = Code::encode(&t, &opts(ec, Some(v))).unwrap();
-            let (rqrr, rxing) = decode(&code);
-            let what = format!("{mode:?} {v}-{ec:?}");
-            let (text_a, version, ecc, mask) = rqrr.unwrap_or_else(|| panic!("rqrr: {what}"));
-            let (text_b, ec_b) = rxing.unwrap_or_else(|| panic!("rxing: {what}"));
-            assert_eq!(text_a, t, "rqrr text {what}");
-            assert_eq!(text_b, t, "rxing text {what}");
-            assert_eq!(version, v as usize, "rqrr version {what}");
-            assert_eq!(ecc, level_bits(ec), "rqrr level {what}");
-            // rxing names the level ("L") or, from its fallback reader, gives
-            // the indicator in decimal; its own parser accepts both
-            let ec_b: rxing::qrcode::common::ErrorCorrectionLevel = ec_b.parse().unwrap();
-            assert_eq!(
-                ec_b.get_value() as u16,
-                level_bits(ec),
-                "rxing level {what}"
-            );
-            assert_eq!(mask, code.mask() as u16, "mask {what}");
+    let cases: Vec<(Mode, u8, EcLevel)> = cases
+        .into_iter()
+        .flat_map(|(mode, v)| LEVELS.map(|ec| (mode, v, ec)))
+        .collect();
+    // independent cases, so spread them over threads (each one decodes a
+    // full image twice, up to version 40)
+    std::thread::scope(|scope| {
+        for chunk in cases.chunks(cases.len().div_ceil(8)) {
+            scope.spawn(move || {
+                chunk.iter().for_each(|&(mode, v, ec)| {
+                    let t = text(mode, capacity(mode, v, ec));
+                    let code = Code::encode(&t, &opts(ec, Some(v))).unwrap();
+                    let (rqrr, rxing) = decode(&code);
+                    let what = format!("{mode:?} {v}-{ec:?}");
+                    let (text_a, version, ecc, mask) =
+                        rqrr.unwrap_or_else(|| panic!("rqrr: {what}"));
+                    let (text_b, ec_b) = rxing.unwrap_or_else(|| panic!("rxing: {what}"));
+                    assert_eq!(text_a, t, "rqrr text {what}");
+                    assert_eq!(text_b, t, "rxing text {what}");
+                    assert_eq!(version, v as usize, "rqrr version {what}");
+                    assert_eq!(ecc, level_bits(ec), "rqrr level {what}");
+                    // rxing names the level ("L") or, from its fallback reader, gives
+                    // the indicator in decimal; its own parser accepts both
+                    let ec_b: rxing::qrcode::common::ErrorCorrectionLevel = ec_b.parse().unwrap();
+                    assert_eq!(
+                        ec_b.get_value() as u16,
+                        level_bits(ec),
+                        "rxing level {what}"
+                    );
+                    assert_eq!(mask, code.mask() as u16, "mask {what}");
+                })
+            });
         }
-    }
+    });
     // automatic version: the symbol's version is the one the code reports
     for t in ["hi", &"automatic version ".repeat(20)] {
         let code = Code::encode(t, &EncodeOptions::default()).unwrap();

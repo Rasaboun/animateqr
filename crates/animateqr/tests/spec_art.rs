@@ -172,17 +172,24 @@ fn dots_have_spec_size_position_and_colour() {
         (16, 0.35, 6, 5), // 5.6 -> 6, 10 / 2 = 5
         (32, 1.0, 32, 0), // whole module
     ];
-    for (px, ratio, side, off) in hand {
-        assert_eq!(
-            dot(px, ratio),
-            (side, off),
-            "the test's formula, {px} px x {ratio}"
-        );
-    }
-    // plus every module size with two ratios k/32 (exact in binary, so the
-    // product has no f32/f64 rounding doubt), every k in 7..=32 used twice
-    let grid = (8..=32u32).flat_map(|px| [px - 1, 40 - px].map(|k| (px, k as f32 / 32.0)));
-    let cases: Vec<(u32, f32)> = hand.iter().map(|h| (h.0, h.1)).chain(grid).collect();
+    // plus every module size with two ratios k/32 (exact in binary), every k
+    // in 7..=32 used twice. Their expected side is integer arithmetic, not
+    // the float formula: round half up of px * k / 32 = (px * k * 2 + 32) / 64.
+    let grid = (8..=32u32).flat_map(|px| {
+        [px - 1, 40 - px].map(|k| {
+            let side = (px * k * 2 + 32) / 64;
+            (px, k as f32 / 32.0, side, (px - side) / 2)
+        })
+    });
+    let cases: Vec<(u32, f32)> = hand
+        .into_iter()
+        .chain(grid)
+        .map(|(px, ratio, side, off)| {
+            // the helper every pixel check below relies on must agree
+            assert_eq!(dot(px, ratio), (side, off), "{px} px x {ratio}");
+            (px, ratio)
+        })
+        .collect();
 
     let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
     let fill = [200, 40, 160, 255]; // neither dark nor light
