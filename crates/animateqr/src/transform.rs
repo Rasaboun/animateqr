@@ -35,6 +35,12 @@ pub(crate) trait Pixels {
     fn width(&self) -> u32;
     fn height(&self) -> u32;
     fn pixel(&self, x: u32, y: u32) -> Rgba;
+    /// Row `y` as RGBA bytes into `out` (exactly `width × 4` long).
+    fn read_row(&self, y: u32, out: &mut [u8]) {
+        for (x, px) in out.chunks_exact_mut(4).enumerate() {
+            px.copy_from_slice(&self.pixel(x as u32, y));
+        }
+    }
 }
 
 impl Pixels for Image {
@@ -46,6 +52,10 @@ impl Pixels for Image {
     }
     fn pixel(&self, x: u32, y: u32) -> Rgba {
         Image::pixel(self, x, y)
+    }
+    fn read_row(&self, y: u32, out: &mut [u8]) {
+        let len = out.len();
+        out.copy_from_slice(&self.pixels()[y as usize * len..(y as usize + 1) * len]);
     }
 }
 
@@ -106,17 +116,32 @@ impl Pixels for Source<'_> {
             over(p, self.background)
         }
     }
+    fn read_row(&self, y: u32, out: &mut [u8]) {
+        let start = ((self.y0 + y) as usize * self.img.width() as usize + self.x0 as usize) * 4;
+        out.copy_from_slice(&self.img.pixels()[start..start + out.len()]);
+        if !self.opaque {
+            for px in out.chunks_exact_mut(4) {
+                let p = over([px[0], px[1], px[2], px[3]], self.background);
+                px.copy_from_slice(&p);
+            }
+        }
+    }
 }
 
 /// Every pixel of `src` as an image of its own.
 fn to_image<S: Pixels>(src: &S) -> Image {
-    let mut out = Image::new(src.width(), src.height(), [0; 4]);
-    for y in 0..src.height() {
-        for x in 0..src.width() {
-            out.set_pixel(x, y, src.pixel(x, y));
-        }
+    let (w, h) = (src.width(), src.height());
+    let row_len = w as usize * 4;
+    let mut out = vec![0; row_len * h as usize];
+    for (y, row) in out.chunks_exact_mut(row_len).enumerate() {
+        src.read_row(y as u32, row);
     }
-    out
+    image(w, h, out)
+}
+
+/// An image from a buffer whose size is right by construction.
+fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
+    Image::from_rgba(width, height, pixels).expect("resize buffers match their sizes")
 }
 
 /// Resizes `src` to `width` × `height`.
@@ -125,64 +150,128 @@ pub(crate) fn resize(src: &Image, width: u32, height: u32) -> Image {
     resize_from(src, width, height)
 }
 
-/// Resizes with a box average on shrinking axes and bilinear on growing ones.
+/// Resizes with a box average on shrinking axes and bilinear on growing
+/// ones: the x axis first, then y. An axis that keeps its length is copied
+/// (bilinear at the same length is an exact copy).
 pub(crate) fn resize_from<S: Pixels>(src: &S, width: u32, height: u32) -> Image {
-    if (src.width(), src.height()) == (width, height) {
-        return to_image(src);
+    let horizontal = if width == src.width() {
+        to_image(src)
+    } else {
+        resample_x(src, width)
+    };
+    if height == horizontal.height() {
+        return horizontal;
     }
-    let horizontal = resample(src, width, true);
-    resample(&horizontal, height, false)
+    resample_y(&horizontal, height)
 }
 
-/// One-axis resample of `src` to `len` pixels along x (`along_x`) or y.
-fn resample<S: Pixels>(src: &S, len: u32, along_x: bool) -> Image {
-    let (s, other) = if along_x {
-        (src.width(), src.height())
-    } else {
-        (src.height(), src.width())
-    };
-    let (w, h) = if along_x { (len, other) } else { (other, len) };
-    let mut out = Image::new(w, h, [0; 4]);
-    let get = |i: u32, o: u32| {
-        if along_x {
-            src.pixel(i, o)
+/// Where each output pixel of one axis reads from, worked out once per axis
+/// (the formulas of the original per-pixel loop).
+enum Spans {
+    /// Shrinking: output i averages source `[a, b)`.
+    Box(Vec<(usize, usize)>),
+    /// Growing: output i blends source j and j1, with weight `w`/256 on j1.
+    Linear(Vec<(usize, usize, u32)>),
+}
+
+impl Spans {
+    fn new(s: u32, len: u32) -> Spans {
+        if len < s {
+            Spans::Box(
+                (0..len as u64)
+                    .map(|i| {
+                        let a = (i * s as u64 / len as u64) as u32;
+                        let b = (((i + 1) * s as u64 / len as u64) as u32).max(a + 1);
+                        (a as usize, b as usize)
+                    })
+                    .collect(),
+            )
         } else {
-            src.pixel(o, i)
+            Spans::Linear(
+                (0..len as i64)
+                    .map(|i| {
+                        // source position (i + 0.5) * s / len - 0.5 in 1/256 units
+                        let pos = ((2 * i + 1) * s as i64 * 256) / (2 * len as i64) - 128;
+                        let pos = pos.clamp(0, (s as i64 - 1) * 256);
+                        let j = (pos >> 8) as u32;
+                        (j as usize, (j + 1).min(s - 1) as usize, (pos & 255) as u32)
+                    })
+                    .collect(),
+            )
         }
-    };
-    for o in 0..other {
-        for i in 0..len {
-            let px = if len < s {
-                // box: destination i covers source [a, b)
-                let a = (i as u64 * s as u64 / len as u64) as u32;
-                let b = (((i as u64 + 1) * s as u64 / len as u64) as u32).max(a + 1);
-                let n = b - a;
-                let mut sum = [0u32; 4];
-                for j in a..b {
-                    let p = get(j, o);
+    }
+}
+
+/// The x pass: each row of `src` resampled to `len` pixels.
+fn resample_x<S: Pixels>(src: &S, len: u32) -> Image {
+    let (s, rows) = (src.width(), src.height());
+    let spans = Spans::new(s, len);
+    let out_len = len as usize * 4;
+    let mut out = vec![0; out_len * rows as usize];
+    let mut row = vec![0; s as usize * 4];
+    for (y, dst) in out.chunks_exact_mut(out_len).enumerate() {
+        src.read_row(y as u32, &mut row);
+        match &spans {
+            Spans::Box(spans) => {
+                for (&(a, b), px) in spans.iter().zip(dst.chunks_exact_mut(4)) {
+                    let n = (b - a) as u32;
+                    let mut sum = [0u32; 4];
+                    for p in row[a * 4..b * 4].chunks_exact(4) {
+                        for c in 0..4 {
+                            sum[c] += p[c] as u32;
+                        }
+                    }
                     for c in 0..4 {
-                        sum[c] += p[c] as u32;
+                        px[c] = ((sum[c] + n / 2) / n) as u8;
                     }
                 }
-                sum.map(|v| ((v + n / 2) / n) as u8)
-            } else {
-                // bilinear, source position (i + 0.5) * s / len - 0.5 in 1/256 units
-                let pos = ((2 * i as i64 + 1) * s as i64 * 256) / (2 * len as i64) - 128;
-                let pos = pos.clamp(0, (s as i64 - 1) * 256);
-                let (j, wgt) = ((pos >> 8) as u32, (pos & 255) as u32);
-                let (a, b) = (get(j, o), get((j + 1).min(s - 1), o));
-                std::array::from_fn(|c| {
-                    ((a[c] as u32 * (256 - wgt) + b[c] as u32 * wgt + 128) >> 8) as u8
-                })
-            };
-            if along_x {
-                out.set_pixel(i, o, px)
-            } else {
-                out.set_pixel(o, i, px)
+            }
+            Spans::Linear(spans) => {
+                for (&(j, j1, w), px) in spans.iter().zip(dst.chunks_exact_mut(4)) {
+                    for c in 0..4 {
+                        let (a, b) = (row[j * 4 + c] as u32, row[j1 * 4 + c] as u32);
+                        px[c] = ((a * (256 - w) + b * w + 128) >> 8) as u8;
+                    }
+                }
             }
         }
     }
-    out
+    image(len, rows, out)
+}
+
+/// The y pass: whole rows of `src` combined into `len` rows. Every byte is
+/// one channel of one pixel, so the per-channel formulas apply byte by byte.
+fn resample_y(src: &Image, len: u32) -> Image {
+    let (cols, s) = (src.width(), src.height());
+    let stride = cols as usize * 4;
+    let rows = src.pixels();
+    let row = |r: usize| &rows[r * stride..(r + 1) * stride];
+    let mut out = vec![0; stride * len as usize];
+    match Spans::new(s, len) {
+        Spans::Box(spans) => {
+            let mut sum = vec![0u32; stride];
+            for (&(a, b), dst) in spans.iter().zip(out.chunks_exact_mut(stride)) {
+                sum.fill(0);
+                for r in a..b {
+                    for (acc, &v) in sum.iter_mut().zip(row(r)) {
+                        *acc += v as u32;
+                    }
+                }
+                let n = (b - a) as u32;
+                for (o, &acc) in dst.iter_mut().zip(&sum) {
+                    *o = ((acc + n / 2) / n) as u8;
+                }
+            }
+        }
+        Spans::Linear(spans) => {
+            for (&(j, j1, w), dst) in spans.iter().zip(out.chunks_exact_mut(stride)) {
+                for ((o, &a), &b) in dst.iter_mut().zip(row(j)).zip(row(j1)) {
+                    *o = ((a as u32 * (256 - w) + b as u32 * w + 128) >> 8) as u8;
+                }
+            }
+        }
+    }
+    image(cols, len, out)
 }
 
 /// The centred square of a `width` × `height` picture: `(x0, y0, side)`.
@@ -592,6 +681,31 @@ mod reference_tests {
             rng_seed: RngSeed::Fixed(0x00a7_0e9e),
             failure_persistence: None,
             ..Config::default()
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config(512))]
+
+        // The resize, and both fits built on it, give exactly the bytes of the pre-step-A code for any size and target.
+        #[test]
+        fn resample_matches_reference_exactly(
+            (img, w, h) in (1..=96u32, 1..=96u32)
+                .prop_flat_map(|(w, h)| (noise(w, h), 1..=128u32, 1..=128u32))
+        ) {
+            prop_assert!(
+                resize(&img, w, h) == reference::resize(&img, w, h),
+                "{}x{} -> {w}x{h}", img.width(), img.height()
+            );
+            let bg = [255u8; 4];
+            let mut composited = img.clone();
+            reference::composite_over(&mut composited, bg);
+            for fit in [Fit::Contain, Fit::Cover] {
+                prop_assert!(
+                    fit_over(&img, w, fit, bg) == reference::fit(&composited, w, fit, bg),
+                    "{}x{} {fit:?} side {w}", img.width(), img.height()
+                );
+            }
         }
     }
 
