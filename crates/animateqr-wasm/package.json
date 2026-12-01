@@ -1,0 +1,24 @@
+{
+  "name": "animateqr",
+  "version": "0.0.0",
+  "description": "QR codes that scan, look good, and come out the same everywhere: basic, art (picture blended in) and animated. WebAssembly build of the animateqr Rust crate.",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rasaboun/animateqr.git"
+  },
+  "keywords": ["qrcode", "qr", "gif", "art", "svg", "wasm"],
+  "files": ["web/", "node/", "LICENSE-MIT", "LICENSE-APACHE"],
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./node/animateqr_wasm.d.ts",
+        "default": "./node/animateqr_wasm.js"
+      },
+      "default": {
+        "types": "./web/animateqr_wasm.d.ts",
+        "default": "./web/animateqr_wasm.js"
+      }
+    }
+  }
+}
