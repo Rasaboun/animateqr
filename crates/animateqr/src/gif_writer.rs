@@ -1,6 +1,8 @@
 use crate::image::{Image, Rgba};
+use crate::render::{compose_into, prepare_picture};
 use crate::style::ColorMode;
 use crate::{ArtOptions, Code, Error, Limits, Picture, Renderer, Result, Style};
+use std::borrow::Cow;
 use std::io::Write;
 
 /// Options for animated GIF output.
@@ -15,15 +17,22 @@ pub struct GifOptions {
 /// Writes an animated art QR code frame by frame. Frames are drawn and
 /// encoded as they arrive, so memory does not grow with the frame count.
 pub struct GifWriter<W: Write> {
-    renderer: Renderer,
     code: Code,
     style: Style,
     art: ArtOptions,
     limits: Limits,
     encoder: gif::Encoder<W>,
-    pending: Vec<(Picture, u32)>,
+    /// Prepared picture layers (code-area size) waiting to be drawn, one
+    /// batch per thread; a pushed frame is never kept at full size.
+    pending: Vec<(Image, u32)>,
     pushed: u32,
     input_pixels: u64,
+    /// Buffers reused frame after frame, so a long animation allocates
+    /// almost nothing per frame: resize scratch space, spent layers, and
+    /// one composed frame plus its palette indices per batch slot.
+    spare: Vec<u8>,
+    free_layers: Vec<Vec<u8>>,
+    slots: Vec<(Image, Vec<u8>)>,
 }
 
 impl Renderer {
@@ -55,7 +64,6 @@ impl Renderer {
             })
             .map_err(|e| Error::Encode(e.to_string()))?;
         Ok(GifWriter {
-            renderer: self.clone(),
             code: code.clone(),
             style: style.clone(),
             art: art.clone(),
@@ -64,6 +72,9 @@ impl Renderer {
             pending: Vec::new(),
             pushed: 0,
             input_pixels: 0,
+            spare: Vec::new(),
+            free_layers: Vec::new(),
+            slots: Vec::new(),
         })
     }
 }
@@ -72,6 +83,11 @@ impl<W: Write> GifWriter<W> {
     /// Adds a frame shown for `delay_ms` (GIF stores hundredths of a second;
     /// delays under 20 ms become 20 ms because browsers slow them down).
     pub fn push_frame(&mut self, frame: &Picture, delay_ms: u32) -> Result<()> {
+        self.push_image(frame.as_image(), delay_ms)
+    }
+
+    /// [`Self::push_frame`] for a frame the library already holds as an image.
+    pub(crate) fn push_image(&mut self, frame: &Image, delay_ms: u32) -> Result<()> {
         if self.pushed >= self.limits.max_frames {
             return Err(Error::LimitExceeded(
                 "animation has more frames than the limits allow",
@@ -84,7 +100,18 @@ impl<W: Write> GifWriter<W> {
             ));
         }
         self.pushed += 1;
-        self.pending.push((frame.clone(), delay_ms));
+        // Shrunk to the code area at once (the resize itself uses every
+        // thread with `parallel`), so no frame is kept at full size.
+        let buffer = self.free_layers.pop().unwrap_or_default();
+        let layer = prepare_picture(
+            &self.code,
+            &self.style,
+            frame,
+            &self.art,
+            &mut self.spare,
+            buffer,
+        );
+        self.pending.push((layer, delay_ms));
         if self.pending.len() >= batch_size() {
             self.flush()?;
         }
@@ -102,31 +129,50 @@ impl<W: Write> GifWriter<W> {
             .map_err(|e| Error::Encode(e.to_string()))
     }
 
+    /// Draws the pending layers (in parallel with `parallel`) and encodes
+    /// them in order.
     fn flush(&mut self) -> Result<()> {
-        let pending = std::mem::take(&mut self.pending);
-        let render = |(picture, delay_ms): &(Picture, u32)| -> Result<gif::Frame<'static>> {
-            let img = self
-                .renderer
-                .render_art(&self.code, &self.style, picture, &self.art)?;
-            let (palette, indices) = quantize(&img, &self.style, self.art.color == ColorMode::Mono);
-            let side = img.width() as u16;
-            let mut frame = gif::Frame::from_palette_pixels(side, side, indices, palette, None);
-            frame.delay = ((delay_ms.saturating_add(5)) / 10).clamp(2, 65535) as u16;
-            Ok(frame)
+        let side = self.style.side_px(self.code.size());
+        while self.slots.len() < self.pending.len() {
+            let canvas = Image::new(side, side, self.style.light);
+            self.slots.push((canvas, Vec::new()));
+        }
+        let (code, style, art) = (&self.code, &self.style, &self.art);
+        let mono = art.color == ColorMode::Mono;
+        let draw = |((layer, _), (canvas, indices)): (&(Image, u32), &mut (Image, Vec<u8>))| {
+            compose_into(code, style, art, layer, canvas);
+            quantize(canvas, style, mono, indices)
         };
         #[cfg(feature = "parallel")]
-        let frames: Vec<Result<gif::Frame<'static>>> = {
+        let palettes: Vec<Vec<u8>> = {
             use rayon::prelude::*;
-            pending.par_iter().map(render).collect()
+            let slots = self.slots.par_iter_mut();
+            self.pending.par_iter().zip(slots).map(draw).collect()
         };
         #[cfg(not(feature = "parallel"))]
-        let frames: Vec<Result<gif::Frame<'static>>> = pending.iter().map(render).collect();
-        for frame in frames {
+        let palettes: Vec<Vec<u8>> = self.pending.iter().zip(&mut self.slots).map(draw).collect();
+        let frames = self.pending.drain(..).zip(&self.slots).zip(palettes);
+        for (((layer, delay_ms), (_, indices)), palette) in frames {
+            let frame = gif_frame(side as u16, indices, palette, delay_ms);
             self.encoder
-                .write_frame(&frame?)
+                .write_frame(&frame)
                 .map_err(|e| Error::Encode(e.to_string()))?;
+            self.free_layers.push(layer.into_pixels());
         }
         Ok(())
+    }
+}
+
+/// A full-screen GIF frame over borrowed palette indices: the same frame
+/// `gif::Frame::from_palette_pixels` builds, without copying the indices.
+fn gif_frame(side: u16, indices: &[u8], palette: Vec<u8>, delay_ms: u32) -> gif::Frame<'_> {
+    gif::Frame {
+        width: side,
+        height: side,
+        buffer: Cow::Borrowed(indices),
+        palette: Some(palette),
+        delay: ((delay_ms.saturating_add(5)) / 10).clamp(2, 65535) as u16,
+        ..gif::Frame::default()
     }
 }
 
@@ -137,27 +183,25 @@ fn batch_size() -> usize {
     1
 }
 
-/// A local palette for one frame plus each pixel's palette index. The QR
-/// colours get reserved slots so dots and patterns never shift colour.
-fn quantize(img: &Image, style: &Style, mono: bool) -> (Vec<u8>, Vec<u8>) {
+/// A local palette for one frame, writing each pixel's palette index into
+/// `indices`. The QR colours get reserved slots so dots and patterns never
+/// shift colour.
+fn quantize(img: &Image, style: &Style, mono: bool, indices: &mut Vec<u8>) -> Vec<u8> {
     let rgb = |c: Rgba| [c[0], c[1], c[2]];
     let pixels = img.pixels().as_chunks::<4>().0;
+    indices.clear();
     if mono {
-        let palette = [rgb(style.dark), rgb(style.light)].concat();
-        let indices = pixels.iter().map(|p| u8::from(*p != style.dark)).collect();
-        return (palette, indices);
+        indices.extend(pixels.iter().map(|p| u8::from(*p != style.dark)));
+        return [rgb(style.dark), rgb(style.light)].concat();
     }
     let nq = color_quant::NeuQuant::new(10, 254, img.pixels());
     let mut palette = nq.color_map_rgb();
     palette.extend_from_slice(&rgb(style.dark));
     palette.extend_from_slice(&rgb(style.light));
-    let indices = pixels
-        .iter()
-        .map(|p| match *p {
-            p if p == style.dark => 254,
-            p if p == style.light => 255,
-            p => nq.index_of(&p) as u8,
-        })
-        .collect();
-    (palette, indices)
+    indices.extend(pixels.iter().map(|p| match *p {
+        p if p == style.dark => 254,
+        p if p == style.light => 255,
+        p => nq.index_of(&p) as u8,
+    }));
+    palette
 }

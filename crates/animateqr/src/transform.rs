@@ -31,14 +31,14 @@ pub(crate) fn composite_over(img: &mut Image, background: Rgba) {
 }
 
 /// What the resize loops read pixels from.
-pub(crate) trait Pixels {
+pub(crate) trait Pixels: Sync {
     fn width(&self) -> u32;
     fn height(&self) -> u32;
     fn pixel(&self, x: u32, y: u32) -> Rgba;
     /// Row `y` as RGBA bytes into `out` (exactly `width × 4` long).
     fn read_row(&self, y: u32, out: &mut [u8]) {
-        for (x, px) in out.chunks_exact_mut(4).enumerate() {
-            px.copy_from_slice(&self.pixel(x as u32, y));
+        for (x, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *px = self.pixel(x as u32, y);
         }
     }
 }
@@ -86,7 +86,9 @@ impl<'a> Source<'a> {
         let opaque = (y0..y0 + height).all(|y| {
             let row = y as usize * stride + x0 as usize * 4;
             img.pixels()[row..row + width as usize * 4]
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[3] == 255)
         });
         Source {
@@ -120,19 +122,19 @@ impl Pixels for Source<'_> {
         let start = ((self.y0 + y) as usize * self.img.width() as usize + self.x0 as usize) * 4;
         out.copy_from_slice(&self.img.pixels()[start..start + out.len()]);
         if !self.opaque {
-            for px in out.chunks_exact_mut(4) {
-                let p = over([px[0], px[1], px[2], px[3]], self.background);
-                px.copy_from_slice(&p);
+            for px in out.as_chunks_mut::<4>().0 {
+                *px = over(*px, self.background);
             }
         }
     }
 }
 
 /// Every pixel of `src` as an image of its own.
-fn to_image<S: Pixels>(src: &S) -> Image {
+fn to_image<S: Pixels>(src: &S, mut out: Vec<u8>) -> Image {
     let (w, h) = (src.width(), src.height());
     let row_len = w as usize * 4;
-    let mut out = vec![0; row_len * h as usize];
+    // every byte is overwritten, so a reused buffer keeps its old contents
+    out.resize(row_len * h as usize, 0);
     for (y, row) in out.chunks_exact_mut(row_len).enumerate() {
         src.read_row(y as u32, row);
     }
@@ -144,25 +146,63 @@ fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
     Image::from_rgba(width, height, pixels).expect("resize buffers match their sizes")
 }
 
+/// Runs `f(first_row, rows)` over `out` split into whole rows of `row_len`
+/// bytes (the last row may be shorter): one block per thread with
+/// `parallel`, else one block. Rows are independent, so the bytes match.
+fn by_rows(out: &mut [u8], row_len: usize, f: impl Fn(usize, &mut [u8]) + Sync) {
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::prelude::*;
+        let per = out
+            .len()
+            .div_ceil(row_len)
+            .div_ceil(rayon::current_num_threads())
+            .max(1);
+        out.par_chunks_mut(per * row_len)
+            .enumerate()
+            .for_each(|(k, block)| f(k * per, block));
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        let _ = row_len;
+        f(0, out);
+    }
+}
+
 /// Resizes `src` to `width` × `height`.
 #[cfg(test)]
 pub(crate) fn resize(src: &Image, width: u32, height: u32) -> Image {
-    resize_from(src, width, height)
+    resize_into(src, width, height, &mut Vec::new(), Vec::new())
 }
 
 /// Resizes with a box average on shrinking axes and bilinear on growing
 /// ones: the x axis first, then y. An axis that keeps its length is copied
-/// (bilinear at the same length is an exact copy).
-pub(crate) fn resize_from<S: Pixels>(src: &S, width: u32, height: u32) -> Image {
-    let horizontal = if width == src.width() {
-        to_image(src)
-    } else {
-        resample_x(src, width)
+/// (bilinear at the same length is an exact copy). The result is built in
+/// `out`; `spare` holds the x pass and is handed back for reuse.
+pub(crate) fn resize_into<S: Pixels>(
+    src: &S,
+    width: u32,
+    height: u32,
+    spare: &mut Vec<u8>,
+    out: Vec<u8>,
+) -> Image {
+    let x_pass = |buf| {
+        if width == src.width() {
+            to_image(src, buf)
+        } else {
+            resample_x(src, width, buf)
+        }
     };
-    if height == horizontal.height() {
-        return horizontal;
+    if height == src.height() {
+        return x_pass(out);
     }
-    resample_y(&horizontal, height)
+    let horizontal = x_pass(std::mem::take(spare));
+    let stride = width as usize * 4;
+    let mut out = out;
+    out.resize(stride * height as usize, 0);
+    resample_y(&horizontal, height, &mut out, 0, stride);
+    *spare = horizontal.into_pixels();
+    image(width, height, out)
 }
 
 /// Where each output pixel of one axis reads from, worked out once per axis
@@ -202,76 +242,84 @@ impl Spans {
     }
 }
 
-/// The x pass: each row of `src` resampled to `len` pixels.
-fn resample_x<S: Pixels>(src: &S, len: u32) -> Image {
+/// The x pass: each row of `src` resampled to `len` pixels, built in `out`.
+fn resample_x<S: Pixels>(src: &S, len: u32, mut out: Vec<u8>) -> Image {
     let (s, rows) = (src.width(), src.height());
     let spans = Spans::new(s, len);
     let out_len = len as usize * 4;
-    let mut out = vec![0; out_len * rows as usize];
-    let mut row = vec![0; s as usize * 4];
-    for (y, dst) in out.chunks_exact_mut(out_len).enumerate() {
-        src.read_row(y as u32, &mut row);
-        match &spans {
-            Spans::Box(spans) => {
-                for (&(a, b), px) in spans.iter().zip(dst.chunks_exact_mut(4)) {
-                    let n = (b - a) as u32;
-                    let mut sum = [0u32; 4];
-                    for p in row[a * 4..b * 4].chunks_exact(4) {
+    // every byte is overwritten, so a reused buffer keeps its old contents
+    out.resize(out_len * rows as usize, 0);
+    by_rows(&mut out, out_len, |first, block| {
+        let mut row = vec![0; s as usize * 4];
+        for (y, dst) in (first..).zip(block.chunks_exact_mut(out_len)) {
+            src.read_row(y as u32, &mut row);
+            match &spans {
+                Spans::Box(spans) => {
+                    for (&(a, b), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
+                        let n = (b - a) as u32;
+                        let mut sum = [0u32; 4];
+                        for p in row[a * 4..b * 4].as_chunks::<4>().0 {
+                            for c in 0..4 {
+                                sum[c] += p[c] as u32;
+                            }
+                        }
                         for c in 0..4 {
-                            sum[c] += p[c] as u32;
+                            px[c] = ((sum[c] + n / 2) / n) as u8;
                         }
                     }
-                    for c in 0..4 {
-                        px[c] = ((sum[c] + n / 2) / n) as u8;
-                    }
                 }
-            }
-            Spans::Linear(spans) => {
-                for (&(j, j1, w), px) in spans.iter().zip(dst.chunks_exact_mut(4)) {
-                    for c in 0..4 {
-                        let (a, b) = (row[j * 4 + c] as u32, row[j1 * 4 + c] as u32);
-                        px[c] = ((a * (256 - w) + b * w + 128) >> 8) as u8;
+                Spans::Linear(spans) => {
+                    for (&(j, j1, w), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
+                        for c in 0..4 {
+                            let (a, b) = (row[j * 4 + c] as u32, row[j1 * 4 + c] as u32);
+                            px[c] = ((a * (256 - w) + b * w + 128) >> 8) as u8;
+                        }
                     }
                 }
             }
         }
-    }
+    });
     image(len, rows, out)
 }
 
-/// The y pass: whole rows of `src` combined into `len` rows. Every byte is
-/// one channel of one pixel, so the per-channel formulas apply byte by byte.
-fn resample_y(src: &Image, len: u32) -> Image {
+/// The y pass: whole rows of `src` combined into `len` rows, written into
+/// `out` from byte `at`, `out_stride` bytes apart (so they can land inside a
+/// wider padded image). Every byte is one channel of one pixel, so the
+/// per-channel formulas apply byte by byte.
+fn resample_y(src: &Image, len: u32, out: &mut [u8], at: usize, out_stride: usize) {
     let (cols, s) = (src.width(), src.height());
     let stride = cols as usize * 4;
     let rows = src.pixels();
     let row = |r: usize| &rows[r * stride..(r + 1) * stride];
-    let mut out = vec![0; stride * len as usize];
-    match Spans::new(s, len) {
-        Spans::Box(spans) => {
-            let mut sum = vec![0u32; stride];
-            for (&(a, b), dst) in spans.iter().zip(out.chunks_exact_mut(stride)) {
-                sum.fill(0);
-                for r in a..b {
-                    for (acc, &v) in sum.iter_mut().zip(row(r)) {
-                        *acc += v as u32;
+    let spans = Spans::new(s, len);
+    let end = at + (len as usize - 1) * out_stride + stride;
+    by_rows(&mut out[at..end], out_stride, |first, block| {
+        let dsts = block.chunks_mut(out_stride).map(|d| &mut d[..stride]);
+        match &spans {
+            Spans::Box(spans) => {
+                let mut sum = vec![0u32; stride];
+                for (&(a, b), dst) in spans[first..].iter().zip(dsts) {
+                    sum.fill(0);
+                    for r in a..b {
+                        for (acc, &v) in sum.iter_mut().zip(row(r)) {
+                            *acc += v as u32;
+                        }
+                    }
+                    let n = (b - a) as u32;
+                    for (o, &acc) in dst.iter_mut().zip(&sum) {
+                        *o = ((acc + n / 2) / n) as u8;
                     }
                 }
-                let n = (b - a) as u32;
-                for (o, &acc) in dst.iter_mut().zip(&sum) {
-                    *o = ((acc + n / 2) / n) as u8;
+            }
+            Spans::Linear(spans) => {
+                for (&(j, j1, w), dst) in spans[first..].iter().zip(dsts) {
+                    for ((o, &a), &b) in dst.iter_mut().zip(row(j)).zip(row(j1)) {
+                        *o = ((a as u32 * (256 - w) + b as u32 * w + 128) >> 8) as u8;
+                    }
                 }
             }
         }
-        Spans::Linear(spans) => {
-            for (&(j, j1, w), dst) in spans.iter().zip(out.chunks_exact_mut(stride)) {
-                for ((o, &a), &b) in dst.iter_mut().zip(row(j)).zip(row(j1)) {
-                    *o = ((a as u32 * (256 - w) + b as u32 * w + 128) >> 8) as u8;
-                }
-            }
-        }
-    }
-    image(cols, len, out)
+    });
 }
 
 /// The centred square of a `width` × `height` picture: `(x0, y0, side)`.
@@ -297,10 +345,28 @@ pub(crate) fn cover_crop(src: &Image) -> Image {
 /// same result as compositing a full copy and then fitting it, without the
 /// copy. Cover reads the centred square in place; Contain pads with
 /// `background`.
+#[cfg(test)]
 pub(crate) fn fit_over(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
+    fit_into(src, side, fit, background, &mut Vec::new(), Vec::new())
+}
+
+/// Fits `src`, laid over `background`, into a `side` × `side` square: the
+/// same result as compositing a full copy and then fitting it, without the
+/// copy. Cover reads the centred square in place; Contain pads with
+/// `background`. Built in `out`, with `spare` lent for the x pass and handed
+/// back, so frame after frame allocates nothing once the buffers are warm.
+pub(crate) fn fit_into(
+    src: &Image,
+    side: u32,
+    fit: Fit,
+    background: Rgba,
+    spare: &mut Vec<u8>,
+    out: Vec<u8>,
+) -> Image {
     if fit == Fit::Cover {
         let (x0, y0, n) = centred_square(src.width(), src.height());
-        return resize_from(&Source::new(src, x0, y0, n, n, background), side, side);
+        let square = Source::new(src, x0, y0, n, n, background);
+        return resize_into(&square, side, side, spare, out);
     }
     let (w, h) = (src.width() as u64, src.height() as u64);
     let side64 = side as u64;
@@ -311,15 +377,22 @@ pub(crate) fn fit_over(src: &Image, side: u32, fit: Fit, background: Rgba) -> Im
         (scaled(w, h), side64)
     };
     let whole = Source::new(src, 0, 0, src.width(), src.height(), background);
-    let resized = resize_from(&whole, nw as u32, nh as u32);
-    let mut out = Image::new(side, side, background);
+    let horizontal = if nw == w {
+        to_image(&whole, std::mem::take(spare))
+    } else {
+        resample_x(&whole, nw as u32, std::mem::take(spare))
+    };
+    let mut out = out;
+    out.clear();
+    out.resize(side as usize * side as usize * 4, 0);
+    out.as_chunks_mut::<4>().0.fill(background);
+    // The y pass lands straight in the padded square. When the height
+    // already fits it runs at the same length, which is an exact copy.
     let (ox, oy) = ((side64 - nw) / 2, (side64 - nh) / 2);
-    for y in 0..nh as u32 {
-        for x in 0..nw as u32 {
-            out.set_pixel(ox as u32 + x, oy as u32 + y, resized.pixel(x, y));
-        }
-    }
-    out
+    let at = (oy as usize * side as usize + ox as usize) * 4;
+    resample_y(&horizontal, nh as u32, &mut out, at, side as usize * 4);
+    *spare = horizontal.into_pixels();
+    image(side, side, out)
 }
 
 /// Contrast around mid-grey, then brightness as a multiplier (1.0 = unchanged).
@@ -540,7 +613,8 @@ mod tests {
                 picture(232, 232, |i| if i % 7 == 0 { 90 } else { 255 }),
             ),
         ];
-        let variants: [(&str, fn(&mut Style, &mut ArtOptions)); 5] = [
+        type Tweak = fn(&mut Style, &mut ArtOptions);
+        let variants: [(&str, Tweak); 5] = [
             ("default", |_, _| {}),
             ("cover", |_, a| a.fit = Fit::Cover),
             ("mono", |_, a| a.color = ColorMode::Mono),
@@ -554,8 +628,14 @@ mod tests {
                 let (mut style, mut art) = (Style::default(), ArtOptions::default());
                 set(&mut style, &mut art);
                 assert!(
-                    prepare_picture(&code, &style, pic, &art)
-                        == reference_prepare(&style, pic, &art),
+                    prepare_picture(
+                        &code,
+                        &style,
+                        pic.as_image(),
+                        &art,
+                        &mut Vec::new(),
+                        Vec::new()
+                    ) == reference_prepare(&style, pic, &art),
                     "{pname}, {vname}"
                 );
             }

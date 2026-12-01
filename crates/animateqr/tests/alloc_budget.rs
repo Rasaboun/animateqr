@@ -82,3 +82,69 @@ fn art_from_a_large_opaque_picture_peaks_below_2_mb() {
     eprintln!("art 1200: {usage:?}");
     assert!(usage.peak <= 2 * 1024 * 1024, "{usage:?}");
 }
+
+/// A `frames`-frame opaque `w` x `h` GIF, built before any measurement.
+fn opaque_gif(w: u16, h: u16, frames: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = gif::Encoder::new(&mut out, w, h, &[]).unwrap();
+    for k in 0..frames {
+        let mut px = opaque_picture(w as u32, h as u32, k)
+            .as_image()
+            .pixels()
+            .to_vec();
+        let mut f = gif::Frame::from_rgba_speed(w, h, &mut px, 30);
+        f.delay = 4;
+        e.write_frame(&f).unwrap();
+    }
+    drop(e);
+    out
+}
+
+// Pushed 720p video frames are drawn without full-size copies: under 1.76 MB allocated per frame (it was about 8.8 MB), threads or not.
+#[test]
+fn pushed_720p_frames_allocate_under_1_76_mb_each() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let code = code();
+    let frames: Vec<Picture> = (0..4).map(|k| opaque_picture(1280, 720, k)).collect();
+    let (style, art) = (Style::default(), ArtOptions::default());
+    let mut writer = Renderer::cpu()
+        .gif_writer(&code, &style, &art, Vec::new(), &GifOptions::default())
+        .unwrap();
+    for f in &frames[..2] {
+        writer.push_frame(f, 40).unwrap();
+    }
+    let ((), usage) = measure(|| {
+        for i in 0..20 {
+            writer.push_frame(&frames[i % 4], 40).unwrap();
+        }
+    });
+    eprintln!(
+        "720p push, per frame: {} bytes ({usage:?})",
+        usage.total / 20
+    );
+    assert!(usage.total / 20 <= 1_850_000, "{usage:?}");
+}
+
+// A GIF's frames are read and drawn without per-frame copies: under 1 MB allocated per 480 x 480 frame (it was about 5.1 MB), threads or not.
+#[test]
+fn gif_input_frames_allocate_under_1_mb_each() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (code, gif) = (code(), opaque_gif(480, 480, 30));
+    let (style, art) = (Style::default(), ArtOptions::default());
+    let (_out, usage) = measure(|| {
+        gif_from_gif(
+            &Renderer::cpu(),
+            &code,
+            &style,
+            &art,
+            &gif,
+            &GifOptions::default(),
+        )
+        .unwrap()
+    });
+    eprintln!(
+        "gif input, per frame: {} bytes ({usage:?})",
+        usage.total / 30
+    );
+    assert!(usage.total / 30 <= 1_050_000, "{usage:?}");
+}

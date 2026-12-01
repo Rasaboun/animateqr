@@ -271,6 +271,78 @@ fn writer_frames_follow_their_own_picture() {
     assert!(d.frames[0].rgba == d.frames[2].rgba);
 }
 
+// A frame is drawn exactly as if its picture were the only one, whatever came
+// before it. Buffers are reused between frames and batches, so the pictures
+// change shape every frame (a wide one, then a tall one, leaves stale pixels
+// where padding should be), some are see-through, and there are more frames
+// than two parallel batches; for every fit and colour mode.
+#[test]
+fn writer_frames_match_each_picture_written_alone() {
+    let mut seed = 7u32;
+    let mut noisy = |w: u32, h: u32, see_through: bool| {
+        let px = (0..w * h)
+            .flat_map(|i| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let [r, g, b, a] = seed.to_le_bytes();
+                [
+                    r,
+                    g,
+                    b,
+                    if see_through && i % 3 == 0 {
+                        a / 2
+                    } else {
+                        255
+                    },
+                ]
+            })
+            .collect();
+        Picture::from_rgba(w, h, px, &Limits::default()).unwrap()
+    };
+    let pictures = [
+        noisy(90, 30, false),
+        noisy(30, 90, false),
+        noisy(64, 64, false),
+        noisy(80, 50, true),
+        noisy(7, 300, false),
+        noisy(1, 1, false),
+    ];
+    let mut cover = ArtOptions::default();
+    cover.fit = Fit::Cover;
+    let mut mono = ArtOptions::default();
+    mono.color = ColorMode::Mono;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let order: Vec<usize> = (0..2 * threads + 3).map(|i| i % pictures.len()).collect();
+    let writer = |art: &ArtOptions| {
+        Renderer::cpu()
+            .gif_writer(&code(), &style(), art, Vec::new(), &GifOptions::default())
+            .unwrap()
+    };
+    for art in [ArtOptions::default(), cover, mono] {
+        let alone: Vec<Vec<u8>> = pictures
+            .iter()
+            .map(|p| {
+                let mut w = writer(&art);
+                w.push_frame(p, 100).unwrap();
+                read_gif(&w.finish().unwrap()).frames.swap_remove(0).rgba
+            })
+            .collect();
+        let mut w = writer(&art);
+        for &k in &order {
+            w.push_frame(&pictures[k], 100).unwrap();
+        }
+        let d = read_gif(&w.finish().unwrap());
+        assert_eq!(d.frames.len(), order.len());
+        for (i, &k) in order.iter().enumerate() {
+            assert!(
+                d.frames[i].rgba == alone[k],
+                "{:?} {:?}: frame {i} differs from picture {k} written alone",
+                art.fit,
+                art.color
+            );
+        }
+    }
+}
+
 // Every frame of a short animation in custom colours scans, also after degradations.
 #[test]
 fn writer_short_animation_scans_every_frame() {
@@ -564,6 +636,35 @@ fn gif_from_gif_keeps_frames_and_delays_and_scans() {
 // ------------------------------------------------------------------- limits
 
 /// Ok/refused outcome of each item the reader yields, until it stops.
+// The GIF-input shortcut gives exactly the bytes of reading each frame and pushing it by hand, for every disposal method and transparency.
+#[test]
+fn gif_from_gif_matches_frame_by_frame_writing() {
+    let (code, style, art, options) = (
+        code(),
+        style(),
+        ArtOptions::default(),
+        GifOptions::default(),
+    );
+    let by_hand = |bytes: &[u8]| -> Result<Vec<u8>> {
+        let mut writer = Renderer::cpu().gif_writer(&code, &style, &art, Vec::new(), &options)?;
+        let mut any = false;
+        for frame in GifFrames::new(bytes, &options.limits)? {
+            let (picture, delay_ms) = frame?;
+            writer.push_frame(&picture, delay_ms)?;
+            any = true;
+        }
+        if !any {
+            return Err(Error::UnreadableImage("GIF has no frames".into()));
+        }
+        writer.finish()
+    };
+    for seed in 0..50 {
+        let (bytes, _) = random_gif(seed);
+        let shortcut = gif_from_gif(&Renderer::cpu(), &code, &style, &art, &bytes, &options);
+        assert!(shortcut == by_hand(&bytes), "seed {seed}");
+    }
+}
+
 fn outcomes(bytes: &[u8], limits: &Limits) -> Vec<&'static str> {
     GifFrames::new(bytes, limits)
         .unwrap()

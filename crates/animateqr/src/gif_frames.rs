@@ -11,6 +11,13 @@ pub struct GifFrames<'a> {
     frames: u32,
     pixels: u64,
     done: bool,
+    /// The decode buffer, reused for every frame.
+    buffer: Vec<u8>,
+    /// The canvas before the last "restore to previous" frame, reused.
+    saved: Option<Image>,
+    /// The last frame's disposal and its on-screen rectangle
+    /// `(left, top, right, bottom)`, applied before the next frame is drawn.
+    pending_disposal: Option<(gif::DisposalMethod, (u32, u32, u32, u32))>,
 }
 
 impl<'a> GifFrames<'a> {
@@ -35,10 +42,32 @@ impl<'a> GifFrames<'a> {
             frames: 0,
             pixels: 0,
             done: false,
+            buffer: Vec::new(),
+            saved: None,
+            pending_disposal: None,
         })
     }
 
-    fn next_frame(&mut self) -> Result<Option<(Picture, u32)>> {
+    /// Draws the next frame and lends out the canvas, with no copy. The
+    /// frame's disposal is applied at the start of the next call.
+    pub(crate) fn next_canvas(&mut self) -> Result<Option<(&Image, u32)>> {
+        if let Some((dispose, (left, top, x_end, y_end))) = self.pending_disposal.take() {
+            match dispose {
+                gif::DisposalMethod::Background => {
+                    for y in top..y_end {
+                        for x in left..x_end {
+                            self.canvas.set_pixel(x, y, [0; 4]);
+                        }
+                    }
+                }
+                gif::DisposalMethod::Previous => {
+                    if let Some(saved) = &self.saved {
+                        self.canvas.copy_from(saved);
+                    }
+                }
+                _ => {}
+            }
+        }
         // Read the frame header first and charge its declared size to the
         // limits before any pixel data is decoded.
         let Some(info) = self.decoder.next_frame_info().map_err(unreadable)? else {
@@ -61,40 +90,30 @@ impl<'a> GifFrames<'a> {
                 "animation has more pixels than the limits allow",
             ));
         }
-        let mut buffer = vec![0; self.decoder.buffer_size()];
+        self.buffer.clear();
+        self.buffer.resize(self.decoder.buffer_size(), 0);
         self.decoder
-            .read_into_buffer(&mut buffer)
+            .read_into_buffer(&mut self.buffer)
             .map_err(unreadable)?;
-        let before = (dispose == gif::DisposalMethod::Previous).then(|| self.canvas.clone());
+        if dispose == gif::DisposalMethod::Previous {
+            match &mut self.saved {
+                Some(saved) => saved.copy_from(&self.canvas),
+                None => self.saved = Some(self.canvas.clone()),
+            }
+        }
         // Clip the frame rectangle to the screen.
         let (x_end, y_end) = ((left + fw).min(w), (top + fh).min(h));
         for y in top..y_end {
             for x in left..x_end {
                 let i = (((y - top) * fw + (x - left)) * 4) as usize;
-                let p = &buffer[i..i + 4];
+                let p = &self.buffer[i..i + 4];
                 if p[3] != 0 {
                     self.canvas.set_pixel(x, y, [p[0], p[1], p[2], p[3]]);
                 }
             }
         }
-        let out = Picture::from_image(self.canvas.clone());
-        let delay_ms = delay as u32 * 10;
-        match dispose {
-            gif::DisposalMethod::Background => {
-                for y in top..y_end {
-                    for x in left..x_end {
-                        self.canvas.set_pixel(x, y, [0; 4]);
-                    }
-                }
-            }
-            gif::DisposalMethod::Previous => {
-                if let Some(before) = before {
-                    self.canvas = before;
-                }
-            }
-            _ => {}
-        }
-        Ok(Some((out, delay_ms)))
+        self.pending_disposal = Some((dispose, (left, top, x_end, y_end)));
+        Ok(Some((&self.canvas, delay as u32 * 10)))
     }
 }
 
@@ -105,7 +124,12 @@ impl Iterator for GifFrames<'_> {
         if self.done {
             return None;
         }
-        let item = self.next_frame().transpose();
+        let item = self
+            .next_canvas()
+            .map(|frame| {
+                frame.map(|(canvas, delay_ms)| (Picture::from_image(canvas.clone()), delay_ms))
+            })
+            .transpose();
         if !matches!(item, Some(Ok(_))) {
             self.done = true;
         }
@@ -123,10 +147,11 @@ pub fn gif_from_gif(
     options: &GifOptions,
 ) -> Result<Vec<u8>> {
     let mut writer = renderer.gif_writer(code, style, art, Vec::new(), options)?;
+    let mut frames = GifFrames::new(gif, &options.limits)?;
     let mut any = false;
-    for frame in GifFrames::new(gif, &options.limits)? {
-        let (picture, delay_ms) = frame?;
-        writer.push_frame(&picture, delay_ms)?;
+    // each frame is drawn from the borrowed canvas, never copied
+    while let Some((canvas, delay_ms)) = frames.next_canvas()? {
+        writer.push_image(canvas, delay_ms)?;
         any = true;
     }
     if !any {
