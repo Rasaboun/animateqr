@@ -13,7 +13,10 @@ abis=(arm64-v8a armeabi-v7a x86_64)
 # every 64-bit one is aligned for 16 KB pages (LOAD segments Align >= 0x4000).
 check_aar() {
   local readelf
-  readelf=$(find "${ANDROID_NDK_HOME:?}" -name llvm-readelf -type f | head -1)
+  # in the NDK, llvm-readelf is a symlink to llvm-readobj
+  readelf=$(find "${ANDROID_NDK_HOME:?}" -name llvm-readelf \( -type f -o -type l \) | head -1)
+  [[ -n "$readelf" ]] || readelf=$(command -v readelf || true)
+  [[ -n "$readelf" ]] || { echo "no llvm-readelf in the NDK and no readelf on PATH"; return 1; }
   for abi in "$@"; do
     unzip -l dist/animateqr.aar "jni/$abi/libanimateqr_ffi.so" > /dev/null ||
       { echo "dist/animateqr.aar has no jni/$abi/libanimateqr_ffi.so"; return 1; }
