@@ -78,26 +78,37 @@ fn resample(src: &Image, len: u32, along_x: bool) -> Image {
 
 /// Fits `src` into a `side` × `side` square.
 pub(crate) fn fit(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
+    if fit == Fit::Cover {
+        return resize(&cover_crop(src), side, side);
+    }
     let (w, h) = (src.width() as u64, src.height() as u64);
     let side64 = side as u64;
-    let scaled = |other: u64, by: u64| (other * side64 + by / 2) / by;
-    let (nw, nh) = match fit {
-        Fit::Contain if w >= h => (side64, scaled(h, w).max(1)),
-        Fit::Contain => (scaled(w, h).max(1), side64),
-        Fit::Cover if w >= h => (scaled(w, h).max(side64), side64),
-        Fit::Cover => (side64, scaled(h, w).max(side64)),
+    let scaled = |other: u64, by: u64| ((other * side64 + by / 2) / by).max(1);
+    let (nw, nh) = if w >= h {
+        (side64, scaled(h, w))
+    } else {
+        (scaled(w, h), side64)
     };
     let resized = resize(src, nw as u32, nh as u32);
     let mut out = Image::new(side, side, background);
-    // Contain: paste centred. Cover: crop centred.
-    let (ox, oy) = (side as i64 - nw as i64, side as i64 - nh as i64);
-    let (ox, oy) = (ox / 2, oy / 2);
-    for y in 0..side {
-        for x in 0..side {
-            let (sx, sy) = (x as i64 - ox, y as i64 - oy);
-            if sx >= 0 && sy >= 0 && (sx as u64) < nw && (sy as u64) < nh {
-                out.set_pixel(x, y, resized.pixel(sx as u32, sy as u32));
-            }
+    let (ox, oy) = ((side64 - nw) / 2, (side64 - nh) / 2);
+    for y in 0..nh as u32 {
+        for x in 0..nw as u32 {
+            out.set_pixel(ox as u32 + x, oy as u32 + y, resized.pixel(x, y));
+        }
+    }
+    out
+}
+
+/// The centred square of `src`. Cropping before resizing keeps every
+/// intermediate image no larger than the source or the output.
+pub(crate) fn cover_crop(src: &Image) -> Image {
+    let n = src.width().min(src.height());
+    let (ox, oy) = ((src.width() - n) / 2, (src.height() - n) / 2);
+    let mut out = Image::new(n, n, [0; 4]);
+    for y in 0..n {
+        for x in 0..n {
+            out.set_pixel(x, y, src.pixel(ox + x, oy + y));
         }
     }
     out
@@ -188,6 +199,17 @@ mod tests {
             [255; 4],
         );
         assert_eq!(row(&f), vec![20, 30]);
+    }
+
+    // Cover crops to a centred square before resizing, so a thin picture is
+    // never stretched into a huge intermediate image.
+    #[test]
+    fn cover_crop_takes_centred_square() {
+        let c = cover_crop(&gray(4, 2, &[10, 20, 30, 40, 10, 20, 30, 40]));
+        assert_eq!((c.width(), c.height()), (2, 2));
+        assert_eq!(row(&c), vec![20, 30]);
+        let thin = cover_crop(&gray(1, 4000, &vec![7; 4000]));
+        assert_eq!((thin.width(), thin.height()), (1, 1));
     }
 
     #[test]
