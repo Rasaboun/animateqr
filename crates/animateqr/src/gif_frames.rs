@@ -39,39 +39,47 @@ impl<'a> GifFrames<'a> {
     }
 
     fn next_frame(&mut self) -> Result<Option<(Picture, u32)>> {
-        let Some(frame) = self.decoder.read_next_frame().map_err(unreadable)? else {
+        // Read the frame header first and charge its declared size to the
+        // limits before any pixel data is decoded.
+        let Some(info) = self.decoder.next_frame_info().map_err(unreadable)? else {
             return Ok(None);
         };
+        let (left, top) = (info.left as u32, info.top as u32);
+        let (fw, fh) = (info.width as u32, info.height as u32);
+        let (dispose, delay) = (info.dispose, info.delay);
         self.frames += 1;
         if self.frames > self.limits.max_frames {
             return Err(Error::LimitExceeded(
                 "animation has more frames than the limits allow",
             ));
         }
+        self.limits.check_size(fw, fh)?;
         let (w, h) = (self.canvas.width(), self.canvas.height());
-        self.pixels += w as u64 * h as u64;
+        self.pixels += fw as u64 * fh as u64 + w as u64 * h as u64;
         if self.pixels > self.limits.max_total_pixels {
             return Err(Error::LimitExceeded(
                 "animation has more pixels than the limits allow",
             ));
         }
-        let before = (frame.dispose == gif::DisposalMethod::Previous).then(|| self.canvas.clone());
-        let (left, top) = (frame.left as u32, frame.top as u32);
-        let (fw, fh) = (frame.width as u32, frame.height as u32);
+        let mut buffer = vec![0; self.decoder.buffer_size()];
+        self.decoder
+            .read_into_buffer(&mut buffer)
+            .map_err(unreadable)?;
+        let before = (dispose == gif::DisposalMethod::Previous).then(|| self.canvas.clone());
         // Clip the frame rectangle to the screen.
         let (x_end, y_end) = ((left + fw).min(w), (top + fh).min(h));
         for y in top..y_end {
             for x in left..x_end {
                 let i = (((y - top) * fw + (x - left)) * 4) as usize;
-                let p = &frame.buffer[i..i + 4];
+                let p = &buffer[i..i + 4];
                 if p[3] != 0 {
                     self.canvas.set_pixel(x, y, [p[0], p[1], p[2], p[3]]);
                 }
             }
         }
         let out = Picture::from_image(self.canvas.clone());
-        let delay_ms = frame.delay as u32 * 10;
-        match frame.dispose {
+        let delay_ms = delay as u32 * 10;
+        match dispose {
             gif::DisposalMethod::Background => {
                 for y in top..y_end {
                     for x in left..x_end {

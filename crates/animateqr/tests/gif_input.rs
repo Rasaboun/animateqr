@@ -68,8 +68,9 @@ fn too_many_frames_or_pixels_is_refused() {
         GifFrames::new(&g, &l).unwrap().nth(2),
         Some(Err(Error::LimitExceeded(_)))
     ));
+    // each 4x4 frame costs its own 16 pixels plus the 16-pixel screen
     let mut l = Limits::default();
-    l.max_total_pixels = 20;
+    l.max_total_pixels = 40;
     assert!(matches!(
         GifFrames::new(&g, &l).unwrap().nth(1),
         Some(Err(Error::LimitExceeded(_)))
@@ -140,4 +141,23 @@ fn gif_from_gif_end_to_end() {
     for (p, _) in &frames {
         common::assert_scans(p.as_image(), "hello");
     }
+}
+
+// A frame's own declared size counts against the limits, before it is
+// decoded; a tiny screen must not hide huge frames.
+#[test]
+fn frame_size_counts_against_limits() {
+    let g = gif(4, 4, &[(0, 0, 2000, 2000, 1, Any, 10)]);
+    let mut l = Limits::default();
+    l.max_total_pixels = 1_000_000;
+    assert!(matches!(
+        GifFrames::new(&g, &l).unwrap().next(),
+        Some(Err(Error::LimitExceeded(_)))
+    ));
+    let mut l = Limits::default();
+    l.max_width = 100;
+    assert!(matches!(
+        GifFrames::new(&g, &l).unwrap().next(),
+        Some(Err(Error::LimitExceeded(_)))
+    ));
 }
