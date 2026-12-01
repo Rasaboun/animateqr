@@ -93,6 +93,7 @@ name = "animateqr-ffi"
 version = "0.1.0"
 dependencies = [
  "animateqr",
+ "gif 0.14.2",
 ]
 
 [[package]]

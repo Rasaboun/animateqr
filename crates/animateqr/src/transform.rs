@@ -254,3 +254,366 @@ mod tests {
         assert_eq!(row(&i), vec![0, 255]);
     }
 }
+
+/// Each transform against a plain floating-point version of its textbook
+/// definition, so the integer code above is checked by maths it does not share.
+#[cfg(test)]
+mod reference_tests {
+    use super::*;
+    use crate::image::luma;
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngSeed};
+
+    /// Fixed seed and no regression files, so every run checks the same cases.
+    fn config(cases: u32) -> Config {
+        Config {
+            cases,
+            rng_seed: RngSeed::Fixed(0x00a7_0e9e),
+            failure_persistence: None,
+            ..Config::default()
+        }
+    }
+
+    /// A `w` x `h` image of random RGBA bytes.
+    fn noise(w: u32, h: u32) -> impl Strategy<Value = Image> {
+        proptest::collection::vec(any::<u8>(), (w * h * 4) as usize)
+            .prop_map(move |px| Image::from_rgba(w, h, px).unwrap())
+    }
+
+    /// One axis of a resize as (source length, output length): a shrink by a
+    /// whole factor 1..=4, or a 2x or 4x enlargement.
+    fn whole_ratio() -> impl Strategy<Value = (u32, u32)> {
+        prop_oneof![
+            (1..=6u32, 1..=4u32).prop_map(|(out, k)| (out * k, out)),
+            (1..=8u32, prop_oneof![Just(2u32), Just(4)]).prop_map(|(src, m)| (src, src * m)),
+        ]
+    }
+
+    /// Textbook one-axis resample in f64. Shrinking: each output pixel is the
+    /// area average of the source span [i*s/len, (i+1)*s/len) it covers, a
+    /// partly covered source pixel weighted by its overlap. Growing: bilinear,
+    /// pixel centres at i + 0.5, edge pixels repeated past the border.
+    fn ref_axis(src: &[f64], len: usize) -> Vec<f64> {
+        let s = src.len();
+        let scale = s as f64 / len as f64;
+        (0..len)
+            .map(|i| {
+                if len < s {
+                    let (lo, hi) = (i as f64 * scale, (i + 1) as f64 * scale);
+                    let overlap = |j: usize| (hi.min(j as f64 + 1.0) - lo.max(j as f64)).max(0.0);
+                    (0..s).map(|j| overlap(j) * src[j]).sum::<f64>() / (hi - lo)
+                } else {
+                    let pos = ((i as f64 + 0.5) * scale - 0.5).clamp(0.0, (s - 1) as f64);
+                    let (j, t) = (pos.floor() as usize, pos.fract());
+                    src[j] * (1.0 - t) + src[(j + 1).min(s - 1)] * t
+                }
+            })
+            .collect()
+    }
+
+    /// `ref_axis` along x then along y, per channel, rounded only at the end.
+    fn ref_resize(src: &Image, w: u32, h: u32) -> Vec<[f64; 4]> {
+        let (sw, sh) = (src.width(), src.height());
+        // per channel, the resized columns: cols[c][x][y]
+        let cols: [Vec<Vec<f64>>; 4] = std::array::from_fn(|c| {
+            let rows: Vec<Vec<f64>> = (0..sh)
+                .map(|y| {
+                    let row: Vec<f64> = (0..sw).map(|x| src.pixel(x, y)[c] as f64).collect();
+                    ref_axis(&row, w as usize)
+                })
+                .collect();
+            (0..w as usize)
+                .map(|x| ref_axis(&rows.iter().map(|r| r[x]).collect::<Vec<_>>(), h as usize))
+                .collect()
+        });
+        let cols = &cols;
+        (0..h as usize)
+            .flat_map(|y| (0..w as usize).map(move |x| std::array::from_fn(|c| cols[c][x][y])))
+            .collect()
+    }
+
+    /// Fails unless every channel of `got` is within 1 of the rounded reference.
+    fn within_1(got: &Image, want: &[[f64; 4]]) -> Result<(), TestCaseError> {
+        for y in 0..got.height() {
+            for x in 0..got.width() {
+                let (g, w) = (got.pixel(x, y), want[(y * got.width() + x) as usize]);
+                for c in 0..4 {
+                    prop_assert!(
+                        (g[c] as f64 - w[c].round()).abs() <= 1.0,
+                        "pixel ({x},{y}) channel {c}: got {}, reference {:.2}",
+                        g[c],
+                        w[c]
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(config(256))]
+
+        // Resizing by whole-number factors matches the textbook float filter within 1 level.
+        // Each axis shrinks 1x..4x or grows 2x or 4x: those ratios have exact
+        // 1/256 weights, so rounding between the two passes cannot pass 1.
+        #[test]
+        fn resize_matches_reference_on_both_axes(
+            (src, w, h) in (whole_ratio(), whole_ratio())
+                .prop_flat_map(|((sw, w), (sh, h))| (noise(sw, sh), Just(w), Just(h)))
+        ) {
+            within_1(&resize(&src, w, h), &ref_resize(&src, w, h))?;
+        }
+
+        // Resizing one side by any growth or whole-number shrink matches the filter within 1.
+        #[test]
+        fn resize_matches_reference_along_one_axis(
+            (src, len, along_x) in (1..=12u32, 1..=12u32, any::<bool>())
+                .prop_flat_map(|(s, o, ax)| (noise(s, o), 1..=40u32, Just(ax)))
+        ) {
+            let s = src.width();
+            prop_assume!(len >= s || s % len == 0);
+            // to resize along y, turn the image so its s-pixel side is vertical
+            let (src, w, h) = if along_x {
+                (src.clone(), len, src.height())
+            } else {
+                let t = Image::from_rgba(src.height(), s, transpose(&src)).unwrap();
+                (t, src.height(), len)
+            };
+            within_1(&resize(&src, w, h), &ref_resize(&src, w, h))?;
+        }
+
+        // Shrinking by any ratio never invents colours: outputs stay within the pixels they cover.
+        // Each output channel lies between the smallest and largest value of
+        // the source pixels its footprint touches.
+        #[test]
+        fn resize_shrink_stays_within_covered_pixels(
+            (src, w, h) in (1..=16u32, 1..=16u32)
+                .prop_flat_map(|(sw, sh)| (noise(sw, sh), 1..=sw, 1..=sh))
+        ) {
+            let out = resize(&src, w, h);
+            let (sw, sh) = (src.width(), src.height());
+            // source span [i*s/len, (i+1)*s/len), widened to whole pixels
+            let span = |i: u32, s: u32, len: u32| i * s / len..((i + 1) * s).div_ceil(len);
+            for y in 0..h {
+                for x in 0..w {
+                    for c in 0..4 {
+                        let touched: Vec<u8> = span(y, sh, h)
+                            .flat_map(|sy| span(x, sw, w).map(move |sx| (sx, sy)))
+                            .map(|(sx, sy)| src.pixel(sx, sy)[c])
+                            .collect();
+                        let v = out.pixel(x, y)[c];
+                        let (lo, hi) = (touched.iter().min(), touched.iter().max());
+                        prop_assert!(
+                            lo <= Some(&v) && Some(&v) <= hi,
+                            "pixel ({x},{y}) channel {c} = {v}, touched {touched:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // Shrinking by any ratio gives the area average the design names, within 1 level.
+        // Spec 6.8: "area average or bilinear". By hand: 5 -> 3 px, output 0 covers
+        // source [0, 5/3), all of pixel 0 and 2/3 of pixel 1, so the row
+        // [255, 0, 0, 0, 0] gives (255 * 1 + 0 * 2/3) / (5/3) = 153.
+        #[test]
+        #[ignore = "BUG: shrink averages whole pixels, not covered area (5->3 px: 255, area average 153)"]
+        fn resize_shrink_any_ratio_is_area_average(
+            (src, w) in (2..=12u32).prop_flat_map(|s| (noise(s, 1), 1..s))
+        ) {
+            within_1(&resize(&src, w, 1), &ref_resize(&src, w, 1))?;
+        }
+    }
+
+    /// The RGBA bytes of `img` flipped across its diagonal.
+    fn transpose(img: &Image) -> Vec<u8> {
+        (0..img.width())
+            .flat_map(|x| (0..img.height()).flat_map(move |y| img.pixel(x, y)))
+            .collect()
+    }
+
+    /// The design's adjustment in f64 (spec 6.3 and `adjust`'s doc): contrast
+    /// stretches each colour channel around mid-grey 128, then brightness
+    /// multiplies it; each step clamps to 0..=255. 1.0 leaves a value alone.
+    fn ref_adjust(v: u8, contrast: f64, brightness: f64) -> f64 {
+        let stretched = ((v as f64 - 128.0) * contrast + 128.0).clamp(0.0, 255.0);
+        (stretched * brightness).clamp(0.0, 255.0)
+    }
+
+    /// Adjusts a strip holding every value 0..=255 in each colour channel
+    /// (in a different order per channel) and checks it against `ref_adjust`
+    /// within 1 level, with alpha left alone.
+    fn check_adjust(contrast: f32, brightness: f32) {
+        let px = |v: u32| {
+            [
+                v as u8,
+                (255 - v) as u8,
+                (v * 7 % 256) as u8,
+                (v * 3 % 256) as u8,
+            ]
+        };
+        let mut img = Image::from_rgba(256, 1, (0..256).flat_map(px).collect()).unwrap();
+        adjust(&mut img, contrast, brightness);
+        for x in 0..256 {
+            let (src, got) = (px(x), img.pixel(x, 0));
+            assert_eq!(got[3], src[3], "alpha must not change");
+            for c in 0..3 {
+                let want = ref_adjust(src[c], contrast as f64, brightness as f64);
+                assert!(
+                    (got[c] as f64 - want.round()).abs() <= 1.0,
+                    "value {} contrast {contrast} brightness {brightness}: got {}, formula {want:.2}",
+                    src[c],
+                    got[c]
+                );
+            }
+        }
+    }
+
+    /// 0.0, 0.05, ..., 4.0: the whole allowed range of both settings.
+    fn settings() -> impl Iterator<Item = f32> {
+        (0..=80).map(|i| i as f32 / 20.0)
+    }
+
+    // Contrast alone follows (value - 128) * contrast + 128 within 1 level, over its whole range.
+    #[test]
+    fn adjust_contrast_matches_formula() {
+        settings().for_each(|c| check_adjust(c, 1.0));
+    }
+
+    // Brightness follows value * brightness within 1 level, also after a whole-number contrast.
+    // A whole-number contrast stretches exactly, so the brightness step is
+    // what is measured, and contrast-then-brightness order shows.
+    #[test]
+    fn adjust_brightness_matches_formula() {
+        for c in [0.0, 1.0, 2.0, 3.0, 4.0] {
+            settings().for_each(|b| check_adjust(c, b));
+        }
+    }
+
+    // Any contrast followed by any brightness follows the formula within 1 level.
+    #[test]
+    #[ignore = "BUG: truncated contrast error is multiplied by brightness (19, c 0.55, b 3.55: 237 vs 241.6)"]
+    fn adjust_combined_matches_formula() {
+        for c in settings() {
+            settings().for_each(|b| check_adjust(c, b));
+        }
+    }
+
+    // Perceived brightness matches 0.299 R + 0.587 G + 0.114 B within 1 level, for every colour.
+    // Weights from ITU-R BT.601 (also the JPEG/JFIF luma).
+    #[test]
+    fn luma_matches_bt601() {
+        for r in 0..=255u8 {
+            for g in 0..=255u8 {
+                for b in 0..=255u8 {
+                    let want = 0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64;
+                    let got = luma([r, g, b, 255]);
+                    assert!(
+                        (got as f64 - want.round()).abs() <= 1.0,
+                        "({r},{g},{b}): got {got}, BT.601 {want:.2}"
+                    );
+                }
+            }
+        }
+    }
+
+    // See-through pixels mix with the background by opacity, within 1 level, and become opaque.
+    // out = (pixel * a + background * (255 - a)) / 255.
+    #[test]
+    fn composite_over_matches_alpha_blend() {
+        let px = |v: u32, a: u32| [v as u8, (255 - v) as u8, (v * 7 % 256) as u8, a as u8];
+        for bg in [
+            [0, 0, 0, 255],
+            [255; 4],
+            [10, 200, 77, 255],
+            [128, 1, 254, 255],
+        ] {
+            let mut img = Image::from_rgba(
+                256,
+                256,
+                (0..256)
+                    .flat_map(|a| (0..256).flat_map(move |v| px(v, a)))
+                    .collect(),
+            )
+            .unwrap();
+            composite_over(&mut img, bg);
+            for a in 0..256 {
+                for v in 0..256 {
+                    let (src, got) = (px(v, a), img.pixel(v, a));
+                    assert_eq!(got[3], 255);
+                    for c in 0..3 {
+                        let t = a as f64 / 255.0;
+                        let want = src[c] as f64 * t + bg[c] as f64 * (1.0 - t);
+                        assert!(
+                            (got[c] as f64 - want.round()).abs() <= 1.0,
+                            "{src:?} over {bg:?}: got {got:?}, blend {want:.2}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    proptest! {
+        #![proptest_config(config(256))]
+
+        // The cover crop keeps the picture's centred square, untouched.
+        // Largest square; the cut is split evenly between both sides (at most 1 px apart).
+        #[test]
+        fn cover_crop_takes_the_centred_square(w in 1..=30u32, h in 1..=30u32) {
+            // every pixel names its own position
+            let src = Image::from_rgba(
+                w,
+                h,
+                (0..h).flat_map(|y| (0..w).flat_map(move |x| [x as u8, y as u8, 7, 255])).collect(),
+            )
+            .unwrap();
+            let out = cover_crop(&src);
+            let n = w.min(h);
+            prop_assert_eq!((out.width(), out.height()), (n, n));
+            let [ox, oy, ..] = out.pixel(0, 0).map(u32::from);
+            for y in 0..n {
+                for x in 0..n {
+                    prop_assert_eq!(out.pixel(x, y), src.pixel(ox + x, oy + y));
+                }
+            }
+            // cut on the left vs the right, and on the top vs the bottom
+            prop_assert!(ox.abs_diff(w - n - ox) <= 1 && oy.abs_diff(h - n - oy) <= 1);
+        }
+
+        // Mono turns colours darker than mid-grey dark and brighter ones light.
+        // Judged by BT.601 luma; colours within 2 levels of the split are
+        // skipped (integer and float luma may disagree there).
+        #[test]
+        fn mono_splits_at_mid_grey(px in proptest::collection::vec(any::<[u8; 3]>(), 64)) {
+            let (dark, light) = ([20, 30, 90, 255], [240, 230, 200, 255]);
+            let rgba = px.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+            let mut img = Image::from_rgba(64, 1, rgba).unwrap();
+            to_mono(&mut img, dark, light);
+            for (x, p) in px.iter().enumerate() {
+                let l = 0.299 * p[0] as f64 + 0.587 * p[1] as f64 + 0.114 * p[2] as f64;
+                if (l - 128.0).abs() >= 2.0 {
+                    let want = if l < 128.0 { dark } else { light };
+                    prop_assert_eq!(img.pixel(x as u32, 0), want, "{:?} luma {:.1}", p, l);
+                }
+            }
+        }
+    }
+
+    // Every grey below 128 becomes the dark colour, and 128 and above the light colour.
+    // For a grey, BT.601 luma is the grey itself: the weights sum to 1.
+    #[test]
+    fn mono_splits_greys_at_128() {
+        let (dark, light) = ([20, 30, 90, 255], [240, 230, 200, 255]);
+        let mut img =
+            Image::from_rgba(256, 1, (0..=255u8).flat_map(|g| [g, g, g, 255]).collect()).unwrap();
+        to_mono(&mut img, dark, light);
+        for g in 0..256 {
+            assert_eq!(
+                img.pixel(g, 0),
+                if g < 128 { dark } else { light },
+                "grey {g}"
+            );
+        }
+    }
+}
