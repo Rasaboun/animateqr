@@ -1,0 +1,15 @@
+animateqr's Swift package and Android library include code from these
+projects. Each is used under its own licence, as noted.
+
+UniFFI
+  https://github.com/mozilla/uniffi-rs
+  Licence: Mozilla Public License 2.0 (MPL-2.0), https://mozilla.org/MPL/2.0/
+  Included: UniFFI's runtime, linked into the native library, and the Swift
+  and Kotlin binding code it generates. UniFFI's source code is available
+  at https://github.com/mozilla/uniffi-rs.
+
+JNA (Java Native Access), Android library only
+  https://github.com/java-native-access/jna
+  Licence: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+  (JNA is offered under Apache-2.0 or LGPL-2.1-or-later; animateqr uses it
+  under Apache-2.0.) Apps add JNA as a dependency: net.java.dev.jna:jna.
