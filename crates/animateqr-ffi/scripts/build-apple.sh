@@ -2,16 +2,21 @@
 # Builds the Swift package in bindings/apple: release static libraries for
 # iOS (device and simulator) and macOS, the Swift bindings UniFFI generates
 # from them, and animateqrFFI.xcframework. With --zip, also writes
-# dist/Animateqr-swift.zip for the GitHub release.
+# dist/Animateqr-swift.zip for the GitHub release. With --test-slices, builds
+# only what the tests run on an Apple-silicon Mac (macOS arm64 and the arm64
+# iOS simulator), which keeps CI's macOS minutes down.
 # Needs Xcode and: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 #   x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 zip=false
-[[ "${1:-}" == "--zip" ]] && zip=true
+targets=(aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin)
+case "${1:-}" in
+  --zip) zip=true ;;
+  --test-slices) targets=(aarch64-apple-ios-sim aarch64-apple-darwin) ;;
+esac
 
-for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios \
-  aarch64-apple-darwin x86_64-apple-darwin; do
+for target in "${targets[@]}"; do
   cargo build -p animateqr-ffi --release --target "$target"
 done
 # The generator reads UniFFI's metadata from a host build of the library.
@@ -29,15 +34,21 @@ cp "$work/gen/animateqrFFI.h" "$work/headers/"
 cp "$work/gen/animateqrFFI.modulemap" "$work/headers/module.modulemap"
 
 lib=libanimateqr_ffi.a
-lipo -create target/aarch64-apple-ios-sim/release/$lib target/x86_64-apple-ios/release/$lib \
-  -output "$work/ios-simulator/$lib"
-lipo -create target/aarch64-apple-darwin/release/$lib target/x86_64-apple-darwin/release/$lib \
-  -output "$work/macos/$lib"
-xcodebuild -create-xcframework \
-  -library target/aarch64-apple-ios/release/$lib -headers "$work/headers" \
-  -library "$work/ios-simulator/$lib" -headers "$work/headers" \
-  -library "$work/macos/$lib" -headers "$work/headers" \
-  -output "$pkg/animateqrFFI.xcframework"
+# one fat library per platform, from whichever architectures were built
+fat() {
+  local out=$1; shift
+  local inputs=()
+  for t in "$@"; do [[ -f target/$t/release/$lib ]] && [[ " ${targets[*]} " == *" $t "* ]] && inputs+=("target/$t/release/$lib"); done
+  lipo -create "${inputs[@]}" -output "$out/$lib"
+}
+fat "$work/ios-simulator" aarch64-apple-ios-sim x86_64-apple-ios
+fat "$work/macos" aarch64-apple-darwin x86_64-apple-darwin
+slices=(-library "$work/ios-simulator/$lib" -headers "$work/headers"
+  -library "$work/macos/$lib" -headers "$work/headers")
+if [[ " ${targets[*]} " == *" aarch64-apple-ios "* ]]; then
+  slices+=(-library "target/aarch64-apple-ios/release/$lib" -headers "$work/headers")
+fi
+xcodebuild -create-xcframework "${slices[@]}" -output "$pkg/animateqrFFI.xcframework"
 
 if $zip; then
   stage="$work/Animateqr"
