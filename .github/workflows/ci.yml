@@ -149,7 +149,11 @@ jobs:
           arch: x86_64
           emulator-boot-timeout: 300
           working-directory: bindings/android
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          # print the counts and fail if no test ran at all, not just if one failed
+          script: |
+            ./gradlew --no-daemon connectedDebugAndroidTest
+            grep -hoE '<testsuite [^>]*tests="[0-9]+"[^>]*failures="[0-9]+"' build/outputs/androidTest-results/connected/debug/*.xml
+            grep -qE 'tests="[1-9][0-9]*"' build/outputs/androidTest-results/connected/debug/*.xml
 
   wasm:
     runs-on: ubuntu-latest
