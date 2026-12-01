@@ -46,8 +46,13 @@ gif.finish()?;
 
 ### JavaScript
 
+Every function returns a Promise. In browsers, call the default export once before anything
+else: `await init()`. In Node, no setup is needed.
+
 ```js
-import { generate, generateSvg, generateGif, check } from "animateqr";
+import init, { generate, generateSvg, generateGif, check } from "animateqr";
+
+await init(); // browsers only
 
 const png = await generate("https://example.com", { art: { picture: photoBytes } }, "png");
 const svg = await generateSvg("https://example.com", { modulePx: 10 });

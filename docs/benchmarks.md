@@ -15,13 +15,21 @@ nothing about pass or fail. The other columns are filled in when those runs happ
 
 | # | Bench | Target device | Pass mark | native (this Mac, Apple Silicon) | wasm/Node | phone browser | Lambda |
 |---|---|---|---|---|---|---|---|
-| 1 | `art_1200` | mid-range phone browser (iPhone 12 / Pixel 6a class) | ≤ 50 ms | 5.21 ms | | | |
-| 2 | `art_redraw` | same | ≤ 8 ms (half a 60 fps frame) | 0.220 ms | | | |
-| 3 | `gif_100x480` | same | ≤ 5 s | 824 ms (`parallel`: 348 ms) | | | |
-| 3 | `gif_100x480` | server (one Lambda vCPU) | ≤ 2 s | 824 ms (`parallel`: 348 ms) | | | |
-| 4 | `push_300x720p` | none yet | none yet | 2.20 s (`parallel`: 636 ms) | | | |
+| 1 | `art_1200` | mid-range phone browser (iPhone 12 / Pixel 6a class) | ≤ 50 ms | 5.21 ms | 19.0 ms¹ | | |
+| 2 | `art_redraw` | same | ≤ 8 ms (half a 60 fps frame) | 0.220 ms | 8.0 ms¹ | | |
+| 3 | `gif_100x480` | same | ≤ 5 s | 824 ms (`parallel`: 348 ms) | 1082 ms | | |
+| 3 | `gif_100x480` | server (one Lambda vCPU) | ≤ 2 s | 824 ms (`parallel`: 348 ms) | 1082 ms | | |
+| 4 | `push_300x720p` | none yet | none yet | 2.20 s (`parallel`: 636 ms) | 3984 ms | | |
 
-The native numbers are criterion's middle estimate.
+The native numbers are criterion's middle estimate. The wasm/Node numbers come from
+`crates/animateqr-wasm/bench/RESULTS.md` (Node 24, the same Mac; Chromium desktop numbers are
+there too). They go through the public npm API, so ¹ they also include decoding the input
+picture and encoding the output PNG, which the native benches leave out.
+
+**Reading the numbers:** a phone is roughly 2–4× slower than this Mac. `art_1200` and
+`gif_100x480` should pass with room to spare. `art_redraw` (8.0 ms in Node, 6.7 ms in
+Chromium) is about at its pass mark already, so live preview is the one place where milestone
+5's GPU path may be needed. Measure on a real phone before deciding.
 
 ## Native run
 
