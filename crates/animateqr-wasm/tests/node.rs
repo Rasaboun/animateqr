@@ -10,7 +10,7 @@ async fn generate_png_scans() {
     let png = generate("hello".into(), opts("{}"), "png".into(), None)
         .await
         .unwrap();
-    let r = check(png, "hello".into()).await.unwrap();
+    let r = check(png.into(), "hello".into()).await.unwrap();
     assert_eq!(js_sys::Reflect::get(&r, &"passed".into()).unwrap(), true);
 }
 #[wasm_bindgen_test]
@@ -30,8 +30,10 @@ async fn gif_builder_round_trip() {
         .await
         .unwrap();
     let frame = js_sys::Uint8Array::from(&vec![128u8; 64 * 64 * 4][..]);
-    b.push_frame(frame.clone(), 64, 64, 100).await.unwrap();
-    b.push_frame(frame, 64, 64, 100).await.unwrap();
+    b.push_frame(frame.clone().into(), 64, 64, 100)
+        .await
+        .unwrap();
+    b.push_frame(frame.into(), 64, 64, 100).await.unwrap();
     assert!(b.finish().await.unwrap().length() > 0);
 }
 #[wasm_bindgen_test]

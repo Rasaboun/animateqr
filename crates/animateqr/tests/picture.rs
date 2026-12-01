@@ -73,3 +73,13 @@ fn from_rgba_validates() {
         Err(Error::LimitExceeded(_))
     ));
 }
+
+// check() must be able to read back the largest code the library draws:
+// version 40, 32 px modules, 16-module margin = 6688 px.
+#[test]
+fn check_limits_fit_the_largest_code() {
+    let l = Limits::for_check();
+    assert_eq!((l.max_width, l.max_height), (6688, 6688));
+    assert_eq!(l.max_frames, Limits::default().max_frames);
+    assert_eq!(l.max_total_pixels, Limits::default().max_total_pixels);
+}

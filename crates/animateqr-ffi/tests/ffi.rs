@@ -202,3 +202,16 @@ fn header_status_values_match() {
         assert!(header.contains(&line), "header lacks `{line}`");
     }
 }
+
+// Codes larger than 4096 px (e.g. version 40 at 32 px modules) are valid
+// output, so animateqr_check must read images that large instead of
+// refusing them with ANIMATEQR_LIMIT_EXCEEDED.
+#[test]
+fn check_reads_images_larger_than_picture_limits() {
+    let blank = animateqr::png(&animateqr::Image::new(4200, 4200, [255; 4])).unwrap();
+    let mut passed = true;
+    let status =
+        unsafe { animateqr_check(blank.as_ptr(), blank.len(), c"hello".as_ptr(), &mut passed) };
+    assert_eq!(status, AnimateqrStatus::Ok);
+    assert!(!passed);
+}

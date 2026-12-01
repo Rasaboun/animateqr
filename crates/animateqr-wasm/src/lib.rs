@@ -96,6 +96,27 @@ fn err(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+// Arguments arrive as JsValue and are checked here, inside the async body,
+// so a wrong type rejects the Promise. Typed parameters would be converted
+// by the generated glue, which throws or never settles on bad input.
+fn string_arg(v: &JsValue, name: &str) -> Result<String, JsValue> {
+    v.as_string()
+        .ok_or_else(|| err(format!("invalid argument: {name} must be a string")))
+}
+
+/// Bytes from a Uint8Array, or a Uint8ClampedArray such as `ImageData.data`.
+fn bytes_arg(v: &JsValue, name: &str) -> Result<Vec<u8>, JsValue> {
+    if let Some(a) = v.dyn_ref::<Uint8Array>() {
+        return Ok(a.to_vec());
+    }
+    if let Some(a) = v.dyn_ref::<js_sys::Uint8ClampedArray>() {
+        return Ok(a.to_vec());
+    }
+    Err(err(format!(
+        "invalid argument: {name} must be a Uint8Array"
+    )))
+}
+
 fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
     let o: Options = if options.is_undefined() || options.is_null() {
         Options::default()
@@ -169,11 +190,12 @@ impl Parsed {
 /// `jpegQuality` is 1..=100, default 90.
 #[wasm_bindgen]
 pub async fn generate(
-    text: String,
+    #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "\"png\" | \"jpeg\"")] format: String,
+    #[wasm_bindgen(unchecked_param_type = "\"png\" | \"jpeg\"")] format: JsValue,
     #[wasm_bindgen(js_name = "jpegQuality")] jpeg_quality: Option<u32>,
 ) -> Result<Uint8Array, JsValue> {
+    let (text, format) = (string_arg(&text, "text")?, string_arg(&format, "format")?);
     let p = parse(&text, options)?;
     let renderer = Renderer::cpu();
     let image = match &p.picture {
@@ -200,10 +222,10 @@ pub async fn generate(
 /// Renders an SVG (an art code if `options.art.picture` is set).
 #[wasm_bindgen(js_name = "generateSvg")]
 pub async fn generate_svg(
-    text: String,
+    #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
 ) -> Result<String, JsValue> {
-    let p = parse(&text, options)?;
+    let p = parse(&string_arg(&text, "text")?, options)?;
     match &p.picture {
         Some(bytes) => {
             let picture = Picture::decode(bytes, &p.limits).map_err(err)?;
@@ -217,17 +239,18 @@ pub async fn generate_svg(
 /// Blends every frame of `gif` into an art code and returns the new GIF.
 #[wasm_bindgen(js_name = "generateGif")]
 pub async fn generate_gif(
-    text: String,
+    #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
-    gif: Uint8Array,
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] gif: JsValue,
 ) -> Result<Uint8Array, JsValue> {
-    let p = parse(&text, options)?;
+    let gif = bytes_arg(&gif, "gif")?;
+    let p = parse(&string_arg(&text, "text")?, options)?;
     let out = animateqr::gif_from_gif(
         &Renderer::cpu(),
         &p.code,
         &p.style,
         &p.art,
-        &gif.to_vec(),
+        &gif,
         &p.gif_options(),
     )
     .map_err(err)?;
@@ -247,10 +270,10 @@ pub struct GifBuilder {
 #[wasm_bindgen]
 impl GifBuilder {
     pub async fn create(
-        text: String,
+        #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
         #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
     ) -> Result<GifBuilder, JsValue> {
-        let p = parse(&text, options)?;
+        let p = parse(&string_arg(&text, "text")?, options)?;
         let writer = Renderer::cpu()
             .gif_writer(&p.code, &p.style, &p.art, Vec::new(), &p.gif_options())
             .map_err(err)?;
@@ -264,13 +287,13 @@ impl GifBuilder {
     #[wasm_bindgen(js_name = "pushFrame")]
     pub async fn push_frame(
         &self,
-        rgba: Uint8Array,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] rgba: JsValue,
         width: u32,
         height: u32,
         #[wasm_bindgen(js_name = "delayMs")] delay_ms: u32,
     ) -> Result<(), JsValue> {
-        let picture =
-            Picture::from_rgba(width, height, rgba.to_vec(), &self.limits).map_err(err)?;
+        let picture = Picture::from_rgba(width, height, bytes_arg(&rgba, "rgba")?, &self.limits)
+            .map_err(err)?;
         self.writer
             .borrow_mut()
             .as_mut()
@@ -296,10 +319,14 @@ fn finished() -> JsValue {
 #[cfg(feature = "scan-check")]
 #[wasm_bindgen(unchecked_return_type = "ScanReport")]
 pub async fn check(
-    image: Uint8Array,
-    #[wasm_bindgen(js_name = "expectedText")] expected_text: String,
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] image: JsValue,
+    #[wasm_bindgen(js_name = "expectedText", unchecked_param_type = "string")]
+    expected_text: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let picture = Picture::decode(&image.to_vec(), &Limits::default()).map_err(err)?;
+    let image = bytes_arg(&image, "image")?;
+    let expected_text = string_arg(&expected_text, "expectedText")?;
+    // our own codes can be larger than the default picture limits
+    let picture = Picture::decode(&image, &Limits::for_check()).map_err(err)?;
     let report = animateqr::check(picture.as_image(), &expected_text);
     let out = js_sys::Object::new();
     js_sys::Reflect::set(&out, &"passed".into(), &report.passed.into())?;

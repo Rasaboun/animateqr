@@ -10,6 +10,7 @@ let failed = false;
 const ok = (cond, what) => {
   console.log(`${cond ? "ok  " : "FAIL"} ${what}`);
   failed ||= !cond;
+  if (!cond) process.exitCode = 1;
 };
 const rejects = async (promise, needle, what) => {
   try {
@@ -55,5 +56,30 @@ await rejects(aqr.generate("hello", {}, "jpeg", 300), "quality", "jpegQuality 30
 await rejects(aqr.generate("hello", { ecLevel: "X" }, "png"), "ecLevel", "bad ecLevel rejects (names the field)");
 await rejects(aqr.generate("", {}, "png"), "text", "empty text rejects");
 await rejects(aqr.generate("hello", { art: { fit: "fill" } }, "png"), "art.fit", "bad art.fit rejects (names the path)");
+
+// Wrong argument types must reject the Promise, not throw synchronously,
+// hang, or escape as an uncaught exception.
+process.on("uncaughtException", (e) => ok(false, `uncaught exception: ${e}`));
+const settles = (p, ms = 3000) =>
+  Promise.race([p.then(() => "resolved", () => "rejected"), new Promise((r) => setTimeout(() => r("hung"), ms))]);
+const callRejects = async (fn, what) => {
+  let outcome;
+  try {
+    outcome = await settles(fn());
+  } catch {
+    outcome = "threw";
+  }
+  ok(outcome === "rejected", `${what} rejects (${outcome})`);
+};
+await callRejects(() => aqr.check(null, "hello"), "check(null)");
+await callRejects(() => aqr.generateGif("hello", {}, undefined), "generateGif(undefined)");
+const b2 = await aqr.GifBuilder.create("hello", {});
+await callRejects(() => b2.pushFrame(null, 1, 1, 10), "pushFrame(null)");
+await callRejects(() => aqr.generate(42, {}, "png"), "generate(42)");
+await callRejects(() => aqr.generate("hello", {}), "generate without format");
+
+// The largest codes exceed the 4096 px picture limit; check must read them.
+const big = await aqr.generate("hello", { version: 40, modulePx: 24 }, "png");
+ok((await aqr.check(big, "hello")).passed, "check reads a 4440 px code");
 
 process.exit(failed ? 1 : 0);

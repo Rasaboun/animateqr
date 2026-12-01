@@ -24,12 +24,17 @@ impl Default for Style {
     }
 }
 
+/// Largest allowed `Style::module_px`.
+pub(crate) const MAX_MODULE_PX: u32 = 32;
+/// Largest allowed `Style::quiet_zone`.
+pub(crate) const MAX_QUIET_ZONE: u32 = 16;
+
 impl Style {
     pub(crate) fn validate(&self) -> Result<()> {
-        if !(4..=32).contains(&self.module_px) {
+        if !(4..=MAX_MODULE_PX).contains(&self.module_px) {
             return Err(Error::InvalidOption("module_px must be 4..=32"));
         }
-        if !(4..=16).contains(&self.quiet_zone) {
+        if !(4..=MAX_QUIET_ZONE).contains(&self.quiet_zone) {
             return Err(Error::InvalidOption("quiet_zone must be 4..=16"));
         }
         if luma(self.light) <= luma(self.dark) {

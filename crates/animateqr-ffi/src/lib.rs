@@ -468,7 +468,7 @@ pub unsafe extern "C" fn animateqr_check(
         *passed = false;
         let image = unsafe { bytes(image, len, "image must not be NULL") }?;
         let expected = unsafe { text(expected_text) }?;
-        let picture = Picture::decode(image, &Limits::default())?;
+        let picture = Picture::decode(image, &Limits::for_check())?;
         *passed = animateqr::check(picture.as_image(), expected).passed;
         Ok(())
     })

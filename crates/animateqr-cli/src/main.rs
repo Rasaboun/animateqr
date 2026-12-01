@@ -254,10 +254,7 @@ fn failure(report: ScanReport, what: &str) -> Option<String> {
 /// Default input limits, widened to the largest code this tool writes:
 /// version 40 (177 modules) with 16-module margins at 32 px per module.
 fn code_limits() -> Limits {
-    let mut l = Limits::default();
-    l.max_width = (177 + 2 * 16) * 32;
-    l.max_height = l.max_width;
-    l
+    Limits::for_check()
 }
 
 /// Limits for reading back our own output: a long animation can pass the

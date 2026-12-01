@@ -1,3 +1,4 @@
+use crate::style::{MAX_MODULE_PX, MAX_QUIET_ZONE};
 use crate::{Error, Result};
 
 /// Size limits for untrusted inputs, checked before any large allocation.
@@ -26,6 +27,19 @@ impl Default for Limits {
 }
 
 impl Limits {
+    /// The default limits, but wide and tall enough for the largest code this
+    /// library draws (version 40, 32 px modules, 16-module margin: 6688 px).
+    /// Use it to decode a finished code before [`crate::check`]; use the
+    /// defaults for untrusted pictures.
+    pub fn for_check() -> Limits {
+        let side = (177 + 2 * MAX_QUIET_ZONE) * MAX_MODULE_PX;
+        Limits {
+            max_width: side,
+            max_height: side,
+            ..Limits::default()
+        }
+    }
+
     pub(crate) fn check_size(&self, width: u32, height: u32) -> Result<()> {
         if width > self.max_width || height > self.max_height {
             return Err(Error::LimitExceeded(
