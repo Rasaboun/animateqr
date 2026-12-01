@@ -17,7 +17,8 @@ One Rust core, shipped as:
 |---|---|
 | Rust | `animateqr` on crates.io |
 | Browsers, workers, Node | `animateqr` on npm (WebAssembly, Promise-based) |
-| iOS, Android, anything with a C ABI | static/dynamic library + `animateqr.h` (`libanimateqr.a` in the XCFramework, `libanimateqr_ffi.so` on Android) |
+| iOS, macOS (Swift) | Swift package `Animateqr` (`Animateqr-swift.zip` on each GitHub release) |
+| Android (Kotlin) | `animateqr.aar` on each GitHub release |
 | Command line | `animateqr-cli` (`cargo install animateqr-cli`) |
 
 ## Quick start
@@ -72,25 +73,61 @@ Video frames can be pushed one at a time with `GifBuilder` (`pushFrame` takes `I
 TypeScript types are included. The generated types use `Symbol.dispose`, so set `lib` to
 `esnext` or turn on `skipLibCheck`.
 
-### C (iOS, Android)
+### Swift (iOS, macOS)
 
-```c
-#include "animateqr.h"
+```swift
+import Animateqr
 
-AnimateqrRenderer *r = animateqr_renderer_new();
-AnimateqrOptions o = animateqr_options_default();
-AnimateqrBuffer out;
-if (animateqr_generate(r, "https://example.com", &o, 0 /* PNG */, 90, &out) == ANIMATEQR_OK) {
-    /* use out.data / out.len */
-    animateqr_buffer_free(out);
-} else {
-    fprintf(stderr, "%s\n", animateqr_last_error());
-}
-animateqr_renderer_free(r);
+let png = try generate(text: "https://example.com", options: Options(modulePx: 10), format: .png)
+let art = try generate(text: "https://example.com",
+                       options: Options(art: ArtOptions(picture: photoData)),
+                       format: .jpeg(quality: 90))
+let report = try check(image: png, expectedText: "https://example.com")  // .passed, .lowContrast
+
+let writer = try GifWriter(text: "https://example.com", options: Options())
+try writer.pushFrame(rgba: frameData, width: 640, height: 480, delayMs: 40)
+let gif = try writer.finish()
 ```
 
-`scripts/build-ios.sh` builds an XCFramework, and `scripts/build-android.sh` builds `.so`
-files for each Android ABI. Both are in `crates/animateqr-ffi`.
+Errors arrive as `AnimateqrError` (`.InvalidOption(message:)`, `.DataTooLong(message:)`, …),
+each with the library's own message. To use it, download `Animateqr-swift.zip` from a release,
+unzip it, and add the `Animateqr` folder as a local Swift package (in Xcode: File › Add Package
+Dependencies › Add Local). To build it yourself, run
+`crates/animateqr-ffi/scripts/build-apple.sh` (needs Xcode).
+
+### Kotlin (Android)
+
+```kotlin
+import io.github.rasaboun.animateqr.*
+
+val png = generate("https://example.com", Options(modulePx = 10u), Format.Png)
+val report = check(png, "https://example.com")  // .passed, .lowContrast
+val gif = GifWriter("https://example.com", Options()).use { w ->
+    w.pushFrame(frameRgba, 640u, 480u, 40u)
+    w.finish()
+}
+```
+
+Errors are `AnimateqrException` subclasses (`InvalidOption`, `DataTooLong`, …) whose
+`message` is the library's own wording. Add `animateqr.aar` from a release to your app,
+plus JNA, which the bindings use to reach the native library:
+
+```kotlin
+dependencies {
+    implementation(files("libs/animateqr.aar"))
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
+}
+```
+
+To build it yourself, run `crates/animateqr-ffi/scripts/build-android.sh` (needs the Android
+NDK and cargo-ndk).
+
+**On both platforms:**
+- Every option is optional; leaving one out uses the library default.
+- Calls are synchronous. A basic code takes milliseconds, a large art code or a GIF much
+  longer, so call them off the main thread.
+- The Swift and Kotlin code is generated with [UniFFI](https://github.com/mozilla/uniffi-rs)
+  from `crates/animateqr-ffi`; none of it is written by hand.
 
 ### CLI
 
@@ -142,3 +179,7 @@ allocation. The core crate has no `unsafe` code.
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option.
+
+The Swift package and the Android library also contain code from UniFFI, the tool that
+generates the bindings, under the Mozilla Public License 2.0. The Android library needs JNA,
+which animateqr uses under the Apache License 2.0. See `bindings/THIRD-PARTY-NOTICES`.
