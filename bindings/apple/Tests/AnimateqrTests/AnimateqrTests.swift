@@ -15,6 +15,8 @@ private let repoRoot: URL = {
     while !FileManager.default.fileExists(
         atPath: dir.appendingPathComponent("tests/cross_platform_hashes.txt").path)
     {
+        // fail at once rather than loop forever (a hang burns CI's time limit)
+        precondition(dir.path != "/", "tests/cross_platform_hashes.txt not found above \(#filePath)")
         dir.deleteLastPathComponent()
     }
     return dir
@@ -105,6 +107,15 @@ final class AnimateqrTests: XCTestCase {
         XCTAssertThrowsError(try generate(text: "hello", options: Options(modulePx: 0), format: .png)) { e in
             guard case AnimateqrError.InvalidOption(let message) = e else { return XCTFail("\(e)") }
             XCTAssertTrue(message.contains("module_px"), message)
+        }
+    }
+
+    // Text a C API could not carry (an embedded NUL) and non-ASCII text cross
+    // the Swift-to-Rust boundary intact and read back exactly.
+    func testTextWithNulAndUnicodeReadsBack() throws {
+        for text in ["a\u{0}b", "é 🎉 漢字"] {
+            let png = try generate(text: text, options: Options(), format: .png)
+            XCTAssertTrue(try check(image: png, expectedText: text).passed, text)
         }
     }
 

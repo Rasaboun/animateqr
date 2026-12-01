@@ -50,11 +50,26 @@ if [[ " ${targets[*]} " == *" aarch64-apple-ios "* ]]; then
 fi
 xcodebuild -create-xcframework "${slices[@]}" -output "$pkg/animateqrFFI.xcframework"
 
+# every requested architecture must have made it into the framework
+for t in "${targets[@]}"; do
+  case $t in
+    aarch64-apple-ios) dir=ios-arm64 arch=arm64 ;;
+    aarch64-apple-ios-sim) dir=ios-*simulator arch=arm64 ;;
+    x86_64-apple-ios) dir=ios-*simulator arch=x86_64 ;;
+    aarch64-apple-darwin) dir=macos-* arch=arm64 ;;
+    x86_64-apple-darwin) dir=macos-* arch=x86_64 ;;
+  esac
+  # shellcheck disable=SC2086 # $dir is a glob on purpose
+  lipo -archs "$pkg"/animateqrFFI.xcframework/$dir/$lib | grep -qw "$arch" ||
+    { echo "missing $arch in the $dir slice"; exit 1; }
+done
+
 if $zip; then
   stage="$work/Animateqr"
   mkdir -p "$stage" dist
-  cp -R "$pkg/Package.swift" "$pkg/Sources" "$pkg/animateqrFFI.xcframework" \
-    bindings/THIRD-PARTY-NOTICES "$stage/"
+  cp -R "$pkg/Sources" "$pkg/animateqrFFI.xcframework" bindings/THIRD-PARTY-NOTICES "$stage/"
+  # the tests are not shipped, so neither is their target
+  grep -v 'testTarget' "$pkg/Package.swift" > "$stage/Package.swift"
   rm -f dist/Animateqr-swift.zip
   (cd "$work" && zip -qry ../../dist/Animateqr-swift.zip Animateqr)
   echo "wrote dist/Animateqr-swift.zip"

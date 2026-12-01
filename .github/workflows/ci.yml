@@ -6,10 +6,11 @@ on:
   pull_request:
     paths-ignore: ["**/*.md", "docs/**"]
 
-# A new push to the same branch cancels the run it supersedes.
+# A new push to a pull request cancels the run it supersedes. Pushes to main
+# always finish: main is where the macOS Rust tests run.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -55,17 +56,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p animateqr
 
-  ffi-android:
+  # Targets no test job builds: Android arm64 (with its 16 KB page alignment,
+  # which Google Play requires) and the iOS device. The iOS check only
+  # compiles (no Apple linker on Linux); every dependency is pure Rust.
+  cross-compile:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,aarch64-apple-ios
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: cargo ndk -t arm64-v8a build -p animateqr-ffi
+      - name: arm64 library is aligned for 16 KB pages
+        run: |
+          aligns=$(readelf -lW target/aarch64-linux-android/debug/libanimateqr_ffi.so | awk '$1 == "LOAD" { print $NF }')
+          echo "LOAD alignments: $aligns"
+          [ -n "$aligns" ] && for a in $aligns; do (( a >= 16384 )) || exit 1; done
+      - run: cargo check -p animateqr-ffi --target aarch64-apple-ios
 
   # The generated Swift bindings on macOS, then on an iOS simulator. Only
   # the two slices the tests run on are built; the release builds all five.
@@ -149,11 +159,12 @@ jobs:
           arch: x86_64
           emulator-boot-timeout: 300
           working-directory: bindings/android
-          # print the counts and fail if no test ran at all, not just if one failed
+          # Print the counts, and fail unless all 5 BindingsTest tests ran
+          # (update the 5 when BindingsTest gains or loses a test).
           script: |
             ./gradlew --no-daemon connectedDebugAndroidTest
-            grep -hoE '<testsuite [^>]*tests="[0-9]+"[^>]*failures="[0-9]+"' build/outputs/androidTest-results/connected/debug/*.xml
-            grep -qE 'tests="[1-9][0-9]*"' build/outputs/androidTest-results/connected/debug/*.xml
+            find build/outputs/androidTest-results -name '*.xml' -exec grep -hoE '<testsuite [^>]*tests="[0-9]+"[^>]*failures="[0-9]+"' {} +
+            find build/outputs/androidTest-results -name '*.xml' -exec grep -lE 'tests="5"' {} + | grep -q .
 
   wasm:
     runs-on: ubuntu-latest

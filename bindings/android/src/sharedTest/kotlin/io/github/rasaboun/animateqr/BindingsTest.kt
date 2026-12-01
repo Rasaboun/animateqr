@@ -90,6 +90,14 @@ abstract class BindingsTest {
         assertTrue(e.message!!, e.message!!.contains("module_px"))
     }
 
+    /** Text a C API could not carry (an embedded NUL) and non-ASCII text cross the Kotlin-to-Rust boundary intact. */
+    @Test
+    fun textWithNulAndUnicodeReadsBack() {
+        for (text in listOf("a\u0000b", "é 🎉 漢字")) {
+            assertTrue(text, check(generate(text, Options(), Format.Png), text).passed)
+        }
+    }
+
     @Test
     fun checkReportsLowContrast() {
         val blue = Options(dark = Color(0x3bu, 0x82u, 0xf6u))

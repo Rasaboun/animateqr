@@ -119,8 +119,10 @@ dependencies {
 }
 ```
 
-To build it yourself, run `crates/animateqr-ffi/scripts/build-android.sh` (needs the Android
-NDK and cargo-ndk).
+The AAR carries R8 keep rules for JNA and the bindings, so release builds that shrink code
+keep what JNA looks up by name. Its native libraries are aligned for 16 KB memory pages
+(Android 15+). To build it yourself, run `crates/animateqr-ffi/scripts/build-android.sh`
+(needs the Android NDK and cargo-ndk).
 
 **On both platforms:**
 - Every option is optional; leaving one out uses the library default.

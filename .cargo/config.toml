@@ -1,0 +1,8 @@
+# Android 15+ devices can use 16 KB memory pages, and Google Play requires the
+# native libraries of 64-bit ABIs to be aligned for them. NDK r27 aligns to
+# 4 KB unless asked; build-android.sh checks the result with llvm-readelf.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
