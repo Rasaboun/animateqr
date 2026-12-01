@@ -435,3 +435,22 @@ fn transparent_picture_stays_see_through_on_a_see_through_background() {
         }
     });
 }
+
+// In mono, transparent picture pixels still show the light colour when it is darker than mid-grey.
+// Style allows dark black with light grey 110 (contrast 110 >= 51), but mono
+// splits at a fixed 128, after transparency has become the light colour.
+#[test]
+#[ignore = "BUG: mono turns transparent areas and padding dark when the light colour is below mid-grey"]
+fn mono_keeps_transparent_areas_light_with_a_dim_light_colour() {
+    let mut s = Style::default();
+    s.light = [110, 110, 110, 255];
+    let code = &codes()[0];
+    let pic = picture(8, 8, |_, _| [0, 0, 0, 0]);
+    let mut a = ArtOptions::default();
+    a.color = ColorMode::Mono;
+    each_pixel(code, &s, &a, &render(code, &s, &pic, &a), |got, _, spot| {
+        if let Spot::Picture(..) = spot {
+            assert_eq!(got, s.light);
+        }
+    });
+}
