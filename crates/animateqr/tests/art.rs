@@ -118,24 +118,54 @@ fn rejects_bad_art_options() {
     }
 }
 
+/// Runs each case on its own thread (the scan harness is slow) and reports
+/// every failure at once.
+fn assert_all_scan(cases: Vec<(String, Box<dyn Fn() -> Image + Send + Sync + '_>, &str)>) {
+    let failures: Vec<String> = std::thread::scope(|s| {
+        let running: Vec<_> = cases
+            .iter()
+            .map(|(name, render, text)| {
+                s.spawn(move || {
+                    let f = common::scan_failures(&render(), text);
+                    (!f.is_empty()).then(|| format!("{name}: {f:?}"))
+                })
+            })
+            .collect();
+        running
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 #[test]
 fn art_codes_scan() {
     // long enough that the automatic version is > 1
     let long = format!("https://example.com/{}", "abcdefghij".repeat(8));
-    for (name, pic) in common::pictures::fixture_pictures() {
+    let pictures = common::pictures::fixture_pictures();
+    let mut cases = Vec::new();
+    for (name, pic) in &pictures {
         for color in [ColorMode::Color, ColorMode::Mono] {
             for t in ["hello", long.as_str()] {
-                let mut a = ArtOptions::default();
-                a.color = color;
-                let code = Code::encode(t, &EncodeOptions::default()).unwrap();
-                let img = Renderer::cpu()
-                    .render_art(&code, &Style::default(), &pic, &a)
-                    .unwrap();
-                eprintln!("{name} {color:?} len {}", t.len());
-                common::assert_scans(&img, t);
+                let render = move || {
+                    let mut a = ArtOptions::default();
+                    a.color = color;
+                    let code = Code::encode(t, &EncodeOptions::default()).unwrap();
+                    Renderer::cpu()
+                        .render_art(&code, &Style::default(), pic, &a)
+                        .unwrap()
+                };
+                let label = format!("{name} {color:?} len {}", t.len());
+                cases.push((
+                    label,
+                    Box::new(render) as Box<dyn Fn() -> Image + Send + Sync>,
+                    t,
+                ));
             }
         }
     }
+    assert_all_scan(cases);
 }
 
 #[test]
@@ -158,22 +188,28 @@ fn art_outputs_are_stable() {
 // harness with default options (see docs/tuning.md).
 #[test]
 fn art_codes_scan_at_every_module_size() {
+    let pictures = common::pictures::fixture_pictures();
+    let mut cases = Vec::new();
     for px in (8..=16).chain([20, 24, 28, 32]) {
-        for (name, pic) in common::pictures::fixture_pictures() {
+        for (name, pic) in &pictures {
             for color in [ColorMode::Color, ColorMode::Mono] {
-                let mut s = Style::default();
-                s.module_px = px;
-                let mut a = ArtOptions::default();
-                a.color = color;
-                let img = Renderer::cpu().render_art(&hello(), &s, &pic, &a).unwrap();
-                let failures = common::scan_failures(&img, "hello");
-                assert!(
-                    failures.is_empty(),
-                    "module_px {px} {name} {color:?}: {failures:?}"
-                );
+                let render = move || {
+                    let mut s = Style::default();
+                    s.module_px = px;
+                    let mut a = ArtOptions::default();
+                    a.color = color;
+                    Renderer::cpu().render_art(&hello(), &s, pic, &a).unwrap()
+                };
+                let label = format!("module_px {px} {name} {color:?}");
+                cases.push((
+                    label,
+                    Box::new(render) as Box<dyn Fn() -> Image + Send + Sync>,
+                    "hello",
+                ));
             }
         }
     }
+    assert_all_scan(cases);
 }
 
 // Below 8 px per module, art codes do not survive the scan degradations at

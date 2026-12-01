@@ -134,6 +134,10 @@ pub fn assert_golden(name: &str, bytes: &[u8]) {
         std::fs::write(&path, format!("{hex}\n")).unwrap();
         return;
     }
+    // Mutation runs set this to see which bugs only a hash would catch.
+    if std::env::var_os("ANIMATEQR_SKIP_GOLDEN").is_some() {
+        return;
+    }
     let want = std::fs::read_to_string(&path)
         .unwrap_or_else(|_| panic!("missing {path:?}; run with ANIMATEQR_BLESS=1"));
     assert_eq!(hex, want.trim(), "output bytes changed for golden '{name}'");
