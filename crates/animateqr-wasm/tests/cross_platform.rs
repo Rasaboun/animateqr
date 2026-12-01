@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 //! Native half of the "same output everywhere" check. This test hashes core
-//! outputs for fixed inputs and compares them with cross_platform_hashes.txt;
+//! outputs for fixed inputs and compares them with tests/cross_platform_hashes.txt;
 //! tests/node.rs makes the same outputs through the npm API in WebAssembly
 //! and compares them with the same file. The file only pins the values: the
 //! proof is that both platforms match it. Case names must match node.rs.
@@ -12,13 +12,15 @@ use sha2::{Digest, Sha256};
 
 const HASHES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/cross_platform_hashes.txt"
+    "/../../tests/cross_platform_hashes.txt"
 );
 const HEADER: &str = "\
 # SHA-256 of animateqr outputs for fixed inputs, one `case hash` per line.
-# tests/cross_platform.rs checks the native build against this file and
-# tests/node.rs checks the WebAssembly build, so both passing means both
-# platforms write the same bytes. After an intended output change run
+# crates/animateqr-wasm/tests/cross_platform.rs checks the native build
+# against this file and every other platform's tests check theirs, so all
+# passing means all platforms write the same bytes. Inputs that cannot be
+# rebuilt through a public API are in tests/fixtures/. After an intended
+# output change run
 # ANIMATEQR_BLESS=1 cargo test -p animateqr-wasm --test cross_platform
 ";
 
@@ -144,6 +146,31 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
             from_gif(&art(|a| a.color = ColorMode::Mono)),
         ),
     ]
+}
+
+/// Inputs Swift and Kotlin load as files, since they cannot rebuild them
+/// through the public API.
+const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/");
+
+// The committed fixtures are exactly what the formulas produce, so Swift and Kotlin, which load the files, use the same inputs as this test.
+#[test]
+fn fixtures_match_their_formulas() {
+    let files = [
+        ("picture.png", picture_png()),
+        ("frame0.rgba", frame(0).as_image().pixels().to_vec()),
+        ("frame1.rgba", frame(1).as_image().pixels().to_vec()),
+    ];
+    for (name, bytes) in files {
+        let path = format!("{FIXTURES}{name}");
+        if std::env::var_os("ANIMATEQR_BLESS").is_some() {
+            std::fs::create_dir_all(FIXTURES).unwrap();
+            std::fs::write(&path, &bytes).unwrap();
+        }
+        assert!(
+            std::fs::read(&path).unwrap() == bytes,
+            "{name} differs from its formula"
+        );
+    }
 }
 
 // The native build writes exactly the bytes whose hashes are pinned in the shared file that the WebAssembly test also checks.

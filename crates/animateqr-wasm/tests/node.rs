@@ -51,33 +51,22 @@ async fn bad_options_reject() {
 
 // WebAssembly half of the "same output everywhere" check: the npm API must
 // write the bytes whose hashes tests/cross_platform.rs pins natively.
-const HASHES: &str = include_str!("cross_platform_hashes.txt");
+const HASHES: &str = include_str!("../../../tests/cross_platform_hashes.txt");
 
-/// 48 x 32 RGBA gradient, the same formula as in cross_platform.rs.
+/// The shared 48 x 32 test picture (tests/fixtures, checked against its
+/// formula by cross_platform.rs).
 fn picture_png() -> Vec<u8> {
-    let px = (0..32u32)
-        .flat_map(|y| {
-            (0..48u32).flat_map(move |x| [(x * 5) as u8, (y * 7) as u8, (40 + x + y) as u8, 255])
-        })
-        .collect();
-    animateqr::png(&animateqr::Image::from_rgba(48, 32, px).unwrap()).unwrap()
+    include_bytes!("../../../tests/fixtures/picture.png").to_vec()
 }
 
-/// Frame `k` of a 40 x 30 RGBA gradient, the same formula as in cross_platform.rs.
+/// Frame `k` of the shared 40 x 30 RGBA test frames.
 fn frame(k: u32) -> js_sys::Uint8Array {
-    let px: Vec<u8> = (0..30u32)
-        .flat_map(|y| {
-            (0..40u32).flat_map(move |x| {
-                [
-                    (x * 6) as u8,
-                    (y * 8) as u8,
-                    ((x + y + k * 40) % 256) as u8,
-                    255,
-                ]
-            })
-        })
-        .collect();
-    js_sys::Uint8Array::from(&px[..])
+    let px: &[u8] = match k {
+        0 => include_bytes!("../../../tests/fixtures/frame0.rgba"),
+        1 => include_bytes!("../../../tests/fixtures/frame1.rgba"),
+        _ => panic!("no frame {k}"),
+    };
+    js_sys::Uint8Array::from(px)
 }
 
 /// `json` with `art.picture` set to the test picture (JSON has no byte arrays).

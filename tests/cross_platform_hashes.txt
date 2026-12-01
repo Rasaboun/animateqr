@@ -1,7 +1,9 @@
 # SHA-256 of animateqr outputs for fixed inputs, one `case hash` per line.
-# tests/cross_platform.rs checks the native build against this file and
-# tests/node.rs checks the WebAssembly build, so both passing means both
-# platforms write the same bytes. After an intended output change run
+# crates/animateqr-wasm/tests/cross_platform.rs checks the native build
+# against this file and every other platform's tests check theirs, so all
+# passing means all platforms write the same bytes. Inputs that cannot be
+# rebuilt through a public API are in tests/fixtures/. After an intended
+# output change run
 # ANIMATEQR_BLESS=1 cargo test -p animateqr-wasm --test cross_platform
 picture_input ae9c17b92b11479bdf8c64b00b742279829018f2ab39a2795e833a5fc0213ec5
 png_default c87128fd774da5382289668575030077ee1fcb2cc172c21281455cb7c9e2172d
