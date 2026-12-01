@@ -33,5 +33,6 @@ rayon = { version = "1.10", optional = true }
 rqrr = "0.11"
 rxing = "0.9"
 crc32fast = "1"
+gif = "0.14"
 sha2 = "0.10"
 resvg = { version = "0.50", default-features = false, features = ["raster-images"] }
