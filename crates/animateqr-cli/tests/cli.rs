@@ -1,0 +1,216 @@
+use assert_cmd::Command;
+fn cli() -> Command {
+    Command::cargo_bin("animateqr").unwrap()
+}
+#[test]
+fn basic_png_then_check() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("q.png");
+    cli()
+        .args(["basic", "hello", "-o"])
+        .arg(&out)
+        .assert()
+        .success();
+    cli().arg("check").arg(&out).arg("hello").assert().success();
+    cli().arg("check").arg(&out).arg("wrong").assert().code(2);
+}
+#[test]
+fn art_svg_and_jpeg() {
+    let d = tempfile::tempdir().unwrap();
+    let pic = d.path().join("p.png");
+    image::RgbaImage::from_fn(64, 48, |x, y| {
+        image::Rgba([x as u8 * 4, y as u8 * 5, 100, 255])
+    })
+    .save(&pic)
+    .unwrap();
+    for ext in ["svg", "jpg"] {
+        cli()
+            .args(["art", "hello", "--picture"])
+            .arg(&pic)
+            .arg("-o")
+            .arg(d.path().join(format!("a.{ext}")))
+            .assert()
+            .success();
+    }
+}
+/// A 32x32 GIF with a black frame then a white frame.
+fn two_frame_gif(dir: &std::path::Path) -> std::path::PathBuf {
+    let input = dir.join("in.gif");
+    let mut e = gif::Encoder::new(
+        std::fs::File::create(&input).unwrap(),
+        32,
+        32,
+        &[0, 0, 0, 255, 255, 255],
+    )
+    .unwrap();
+    for i in 0..2u8 {
+        e.write_frame(&gif::Frame::from_indexed_pixels(
+            32,
+            32,
+            vec![i; 1024],
+            None,
+        ))
+        .unwrap();
+    }
+    input
+}
+#[test]
+fn video_gif() {
+    let d = tempfile::tempdir().unwrap();
+    let input = two_frame_gif(d.path());
+    cli()
+        .args(["video", "hello", "--gif"])
+        .arg(&input)
+        .arg("-o")
+        .arg(d.path().join("o.gif"))
+        .assert()
+        .success();
+}
+#[test]
+fn errors_exit_1() {
+    let d = tempfile::tempdir().unwrap();
+    cli()
+        .args(["basic", "hello", "-o"])
+        .arg(d.path().join("q.bmp"))
+        .assert()
+        .code(1);
+    cli()
+        .args(["basic", "hello", "--module-px", "2", "-o"])
+        .arg(d.path().join("q.png"))
+        .assert()
+        .code(1);
+}
+#[test]
+fn options_reach_the_core() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("q.png");
+    cli()
+        .args([
+            "basic",
+            "hello",
+            "--ec",
+            "H",
+            "--qr-version",
+            "5",
+            "--module-px",
+            "4",
+        ])
+        .args([
+            "--quiet-zone",
+            "5",
+            "--dark",
+            "203040",
+            "--light",
+            "ffffffff",
+            "-o",
+        ])
+        .arg(&out)
+        .assert()
+        .success();
+    // Version 5 is 37 modules; plus 2 x 5 quiet modules, 4 px each.
+    assert_eq!(image::image_dimensions(&out).unwrap(), (188, 188));
+    let pic = d.path().join("p.png");
+    image::RgbaImage::from_fn(40, 40, |x, y| {
+        image::Rgba([x as u8 * 6, y as u8 * 6, 50, 255])
+    })
+    .save(&pic)
+    .unwrap();
+    cli()
+        .args(["art", "hello", "--picture"])
+        .arg(&pic)
+        .args([
+            "--fit",
+            "cover",
+            "--contrast",
+            "1.2",
+            "--brightness",
+            "1.1",
+            "--mono",
+        ])
+        .args(["--dot-ratio", "0.6", "-o"])
+        .arg(d.path().join("a.png"))
+        .assert()
+        .success();
+}
+#[test]
+fn usage_errors_exit_1() {
+    cli().arg("basic").assert().code(1);
+    cli()
+        .args(["basic", "hello", "--dark", "zz0000", "-o", "q.png"])
+        .assert()
+        .code(1);
+    cli()
+        .args(["basic", "hello", "--ec", "X", "-o", "q.png"])
+        .assert()
+        .code(1);
+    cli().arg("--help").assert().success();
+}
+#[test]
+fn failed_check_still_writes_and_exits_2() {
+    let d = tempfile::tempdir().unwrap();
+    // Both colours are below mid-grey, so the check cannot tell them apart.
+    let grey = ["--dark", "707070", "--light", "7a7a7a", "-o"];
+    let stderr = |a: assert_cmd::assert::Assert| {
+        String::from_utf8_lossy(&a.code(2).get_output().stderr).into_owned()
+    };
+    for (ext, part) in [("png", "image"), ("jpg", "image"), ("svg", "raster render")] {
+        let out = d.path().join(format!("g.{ext}"));
+        let err = stderr(cli().args(["basic", "hello"]).args(grey).arg(&out).assert());
+        assert!(err.contains(part), "{err}");
+        assert!(out.exists());
+    }
+    let out = d.path().join("g.gif");
+    let input = two_frame_gif(d.path());
+    let err = stderr(
+        cli()
+            .args(["video", "hello", "--gif"])
+            .arg(&input)
+            .args(grey)
+            .arg(&out)
+            .assert(),
+    );
+    assert!(err.contains("frame 1") && err.contains("frame 2"), "{err}");
+    assert!(out.exists());
+    cli().arg("check").arg(&out).arg("hello").assert().code(2);
+    cli()
+        .args(["basic", "hello", "--no-check"])
+        .args(grey)
+        .arg(d.path().join("n.png"))
+        .assert()
+        .success();
+}
+#[test]
+fn frameless_gif_is_an_error() {
+    let d = tempfile::tempdir().unwrap();
+    let empty = d.path().join("empty.gif");
+    drop(
+        gif::Encoder::new(
+            std::fs::File::create(&empty).unwrap(),
+            8,
+            8,
+            &[0, 0, 0, 255, 255, 255],
+        )
+        .unwrap(),
+    );
+    cli().arg("check").arg(&empty).arg("hello").assert().code(1);
+}
+#[test]
+fn codes_over_4096_px_are_checked() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("big.png");
+    // Version 40 is 177 modules; with the 4-module margins at 23 px that is 4255 px.
+    cli()
+        .args([
+            "basic",
+            "hello",
+            "--qr-version",
+            "40",
+            "--module-px",
+            "23",
+            "-o",
+        ])
+        .arg(&out)
+        .assert()
+        .success();
+    cli().arg("check").arg(&out).arg("hello").assert().success();
+}

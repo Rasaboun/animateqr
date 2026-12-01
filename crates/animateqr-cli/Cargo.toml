@@ -1,0 +1,28 @@
+[package]
+name = "animateqr-cli"
+description = "Command-line tool for animateqr: basic, art and animated QR codes, checked after writing."
+keywords = ["qrcode", "qr", "gif", "art", "cli"]
+categories = ["command-line-utilities", "multimedia::images"]
+readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "animateqr"
+path = "src/main.rs"
+# Same name as the core lib: documenting both would overwrite its docs.
+doc = false
+
+[dependencies]
+animateqr = { path = "../animateqr", version = "0.1.0" }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile = "3"
+image = { version = "0.25", default-features = false, features = ["png"] }
+gif = "0.14"
