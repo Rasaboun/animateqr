@@ -110,6 +110,11 @@ Every output format and mode in the test suite decodes with **two independent re
 decoders** (rqrr and rxing). It also decodes after these degradations: half size, JPEG at
 quality 70, and a slight blur. `check()` runs one of those decoders at run time.
 
+Faint codes are refused twice. Drawing needs the light colour to be at least 20% brighter
+than the dark one (20% is the lowest passing contrast grade in ISO/IEC 15415). And
+`check()` fails any image whose darkest and lightest pixels differ by less than 20%,
+because software decoders read faint codes that phone cameras often miss.
+
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
 size or lighting. Smaller dots than the default (`dot_ratio` below 0.6) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.

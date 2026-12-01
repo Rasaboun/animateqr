@@ -67,8 +67,7 @@ fn shared_types_are_send_sync() {
 
 // Colours are compared as they look over white: an invisible dark colour
 // (e.g. a C caller who leaves alpha at 0) cannot scan, while a transparent
-// light background is fine. Faint-but-visible pairs are a contrast question,
-// left to later contrast checks like other low-contrast pairs.
+// light background is fine. Faint pairs are covered by the contrast tests below.
 #[test]
 fn transparent_dark_is_refused_transparent_light_is_allowed() {
     let mut s = Style::default();
@@ -80,4 +79,50 @@ fn transparent_dark_is_refused_transparent_light_is_allowed() {
     let mut s = Style::default();
     s.light = [255, 255, 255, 0];
     assert!(Renderer::cpu().render(&code("x"), &s).is_ok());
+}
+
+// Colour pairs need a brightness gap of at least 20% (51 of 255), the lowest
+// passing symbol-contrast grade in ISO/IEC 15415. A grey g has brightness g.
+fn grey(g: u8) -> [u8; 4] {
+    [g, g, g, 255]
+}
+
+#[test]
+fn colour_pairs_need_twenty_percent_contrast() {
+    let c = code("x");
+    let mut s = Style::default();
+    s.dark = grey(100);
+    s.light = grey(151); // gap 51: allowed
+    assert!(Renderer::cpu().render(&c, &s).is_ok());
+    s.light = grey(150); // gap 50: refused
+    assert!(matches!(
+        Renderer::cpu().render(&c, &s),
+        Err(Error::InvalidOption(_))
+    ));
+}
+
+#[test]
+fn faint_colours_are_refused_by_every_output() {
+    let c = code("x");
+    let mut s = Style::default();
+    s.dark = [0x7a, 0x7a, 0x7a, 255];
+    s.light = [0x86, 0x86, 0x86, 255];
+    assert!(matches!(
+        Renderer::cpu().render(&c, &s),
+        Err(Error::InvalidOption(_))
+    ));
+    assert!(matches!(
+        animateqr::svg(&c, &s),
+        Err(Error::InvalidOption(_))
+    ));
+    assert!(matches!(
+        Renderer::cpu().gif_writer(
+            &c,
+            &s,
+            &animateqr::ArtOptions::default(),
+            Vec::new(),
+            &animateqr::GifOptions::default()
+        ),
+        Err(Error::InvalidOption(_))
+    ));
 }

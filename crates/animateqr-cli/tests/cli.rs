@@ -146,38 +146,55 @@ fn usage_errors_exit_1() {
     cli().arg("--help").assert().success();
 }
 #[test]
-fn failed_check_still_writes_and_exits_2() {
+fn failed_checks_exit_2_and_name_what_failed() {
     let d = tempfile::tempdir().unwrap();
-    // Both colours are below mid-grey, so the check cannot tell them apart.
-    let grey = ["--dark", "707070", "--light", "7a7a7a", "-o"];
     let stderr = |a: assert_cmd::assert::Assert| {
         String::from_utf8_lossy(&a.code(2).get_output().stderr).into_owned()
     };
-    for (ext, part) in [("png", "image"), ("jpg", "image"), ("svg", "raster render")] {
-        let out = d.path().join(format!("g.{ext}"));
-        let err = stderr(cli().args(["basic", "hello"]).args(grey).arg(&out).assert());
-        assert!(err.contains(part), "{err}");
-        assert!(out.exists());
-    }
-    let out = d.path().join("g.gif");
-    let input = two_frame_gif(d.path());
-    let err = stderr(
-        cli()
-            .args(["video", "hello", "--gif"])
-            .arg(&input)
-            .args(grey)
-            .arg(&out)
-            .assert(),
-    );
-    assert!(err.contains("frame 1") && err.contains("frame 2"), "{err}");
-    assert!(out.exists());
-    cli().arg("check").arg(&out).arg("hello").assert().code(2);
+    // a code that reads, but as other text
+    let png = d.path().join("q.png");
     cli()
-        .args(["basic", "hello", "--no-check"])
-        .args(grey)
-        .arg(d.path().join("n.png"))
+        .args(["basic", "hello", "-o"])
+        .arg(&png)
         .assert()
         .success();
+    let err = stderr(cli().arg("check").arg(&png).arg("goodbye").assert());
+    assert!(err.contains(r#"image reads as "hello""#), "{err}");
+    // every frame of an animation is checked and named
+    let gif = d.path().join("v.gif");
+    cli()
+        .args(["video", "hello", "--gif"])
+        .arg(two_frame_gif(d.path()))
+        .arg("-o")
+        .arg(&gif)
+        .assert()
+        .success();
+    let err = stderr(cli().arg("check").arg(&gif).arg("goodbye").assert());
+    assert!(err.contains(r#"frame 1 reads as "hello""#), "{err}");
+    assert!(err.contains(r#"frame 2 reads as "hello""#), "{err}");
+    // the same code repainted #7a7a7a on #868686 is too faint to count
+    let sharp = image::open(&png).unwrap().to_luma8();
+    let faint = image::GrayImage::from_fn(sharp.width(), sharp.height(), |x, y| {
+        image::Luma([if sharp.get_pixel(x, y)[0] < 128 {
+            0x7a
+        } else {
+            0x86
+        }])
+    });
+    let faint_png = d.path().join("faint.png");
+    faint.save(&faint_png).unwrap();
+    let err = stderr(cli().arg("check").arg(&faint_png).arg("hello").assert());
+    assert!(err.contains("has no readable code"), "{err}");
+    // and drawing in those colours is refused before any file is written
+    let refused = d.path().join("f.png");
+    cli()
+        .args([
+            "basic", "hello", "--dark", "7a7a7a", "--light", "868686", "-o",
+        ])
+        .arg(&refused)
+        .assert()
+        .code(1);
+    assert!(!refused.exists());
 }
 #[test]
 fn frameless_gif_is_an_error() {

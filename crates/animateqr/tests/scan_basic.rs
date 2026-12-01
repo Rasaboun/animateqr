@@ -62,3 +62,50 @@ fn check_handles_empty_images() {
         assert_eq!(r.decoded_text, None, "{w}x{h}");
     }
 }
+
+/// A black-on-white code repainted as `dark` on `light`, pixel for pixel.
+fn repaint(img: &Image, dark: u8, light: u8) -> Image {
+    let px = img
+        .pixels()
+        .iter()
+        .enumerate()
+        .map(|(i, &v)| match i % 4 {
+            3 => 255,
+            _ if v < 128 => dark,
+            _ => light,
+        })
+        .collect();
+    Image::from_rgba(img.width(), img.height(), px).unwrap()
+}
+
+#[test]
+fn check_fails_faint_codes() {
+    let text = "https://example.com";
+    let good = render(text, EcLevel::M);
+    // #7a7a7a on #868686: decodes in software, but too faint for a camera
+    assert!(!check(&repaint(&good, 0x7a, 0x86), text).passed);
+}
+
+#[test]
+fn check_contrast_threshold_is_twenty_percent() {
+    let text = "https://example.com";
+    let good = render(text, EcLevel::M);
+    assert!(check(&repaint(&good, 100, 151), text).passed); // gap 51
+    assert!(!check(&repaint(&good, 100, 150), text).passed); // gap 50
+}
+
+#[test]
+fn stray_pixels_do_not_make_a_faint_code_pass() {
+    let text = "https://example.com";
+    let faint = repaint(&render(text, EcLevel::M), 0x7a, 0x86);
+    let mut px = faint.pixels().to_vec();
+    // paint 1% of the pixels pure black and 1% pure white
+    let n = px.len() / 4;
+    for i in (0..n).step_by(100) {
+        px[i * 4..i * 4 + 3].fill(0);
+        let j = (i + 50).min(n - 1);
+        px[j * 4..j * 4 + 3].fill(255);
+    }
+    let noisy = Image::from_rgba(faint.width(), faint.height(), px).unwrap();
+    assert!(!check(&noisy, text).passed);
+}

@@ -31,6 +31,9 @@ pub(crate) const MAX_MODULE_PX: u32 = 32;
 pub(crate) const MIN_ART_MODULE_PX: u32 = 8;
 /// Largest allowed `Style::quiet_zone`.
 pub(crate) const MAX_QUIET_ZONE: u32 = 16;
+/// Smallest brightness gap between the light and dark colours: 20% of 255,
+/// the lowest passing symbol-contrast grade in ISO/IEC 15415.
+pub(crate) const MIN_CONTRAST: u8 = 51;
 
 impl Style {
     pub(crate) fn validate(&self) -> Result<()> {
@@ -42,9 +45,9 @@ impl Style {
         }
         // compare the colours as they look over white, so a see-through
         // dark colour is refused while a transparent background is fine
-        if luma(over_white(self.light)) <= luma(over_white(self.dark)) {
+        if luma(over_white(self.light)).saturating_sub(luma(over_white(self.dark))) < MIN_CONTRAST {
             return Err(Error::InvalidOption(
-                "light colour must be lighter than dark colour",
+                "light colour must be at least 20% brighter than dark colour",
             ));
         }
         Ok(())

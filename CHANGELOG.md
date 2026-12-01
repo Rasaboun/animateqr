@@ -10,6 +10,8 @@ First release.
 - Video QR codes: animated GIF output from a GIF or from frames pushed one at a time,
   with bounded memory and optional multi-threading (`parallel` feature).
 - `check()`: decode a finished image and report whether it reads back as the expected text.
+- A 20% minimum contrast: colour pairs closer than that are refused, and `check()` fails
+  images fainter than that.
 - Size limits on every untrusted input.
 - Same output bytes on every platform for the same version and input pixels.
 - Packages: Rust crate, npm package (WebAssembly), C library with header and iOS/Android
