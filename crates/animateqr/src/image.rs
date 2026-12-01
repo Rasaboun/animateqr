@@ -26,7 +26,8 @@ impl Image {
         if width == 0 || height == 0 {
             return Err(Error::InvalidOption("image width and height must be > 0"));
         }
-        if pixels.len() as u64 != width as u64 * height as u64 * 4 {
+        // checked: u32::MAX * u32::MAX * 4 does not fit in a u64
+        if Some(pixels.len() as u64) != (width as u64 * height as u64).checked_mul(4) {
             return Err(Error::InvalidOption(
                 "pixel buffer length must be width * height * 4",
             ));

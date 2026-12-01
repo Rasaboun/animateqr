@@ -561,7 +561,6 @@ fn oversized_declared_sizes_are_refused_before_allocating() {
 
 // A GIF frame that declares more pixels than the limits is refused by Picture::decode before its pixels are allocated.
 #[test]
-#[ignore = "BUG: Picture::decode allocates a GIF frame's declared size (100 MB here) before refusing it"]
 fn gif_frame_size_is_checked_before_allocating_in_decode() {
     // 4x4 screen, but the first frame declares 5000 x 5000 (100 MB as RGBA)
     // and carries one pixel of data. GifFrames refuses it cheaply.
@@ -573,7 +572,6 @@ fn gif_frame_size_is_checked_before_allocating_in_decode() {
 
 // A custom pixel-count limit is enforced before the picture's pixels are allocated, as Limits promises.
 #[test]
-#[ignore = "BUG: Picture::decode checks max_total_pixels only after decoding the whole picture"]
 fn total_pixel_limit_is_checked_before_allocating() {
     let png = {
         let img = RgbaImage::from_pixel(2000, 2000, image::Rgba([9, 9, 9, 255]));
@@ -591,7 +589,6 @@ fn total_pixel_limit_is_checked_before_allocating() {
 
 // A GIF whose screen has zero size is refused as an unreadable image, not as a bad option.
 #[test]
-#[ignore = "BUG: Picture::decode of a 0x0 GIF returns InvalidOption instead of UnreadableImage"]
 fn zero_size_gif_is_unreadable() {
     let g = handmade_gif((0, 0), (0, 0, 1, 1));
     assert!(matches!(
@@ -650,7 +647,6 @@ fn from_rgba_refuses_wrong_buffer_lengths() {
 
 // Sizes whose byte count overflows 64 bits are refused with an error, never a panic or an image without pixels.
 #[test]
-#[ignore = "BUG: Image::from_rgba overflows computing width*height*4 (panics in debug, accepts an empty buffer in release)"]
 fn from_rgba_survives_overflowing_sizes() {
     // 2^31 x 2^31 x 4 = 2^64, which wraps to 0 in u64 maths: an empty buffer
     // would "match". u32::MAX^2 x 4 also exceeds u64::MAX.
