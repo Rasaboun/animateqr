@@ -3,15 +3,28 @@
 use crate::image::{Image, Rgba, luma};
 use crate::style::Fit;
 
-/// Replaces transparency with `background`; every pixel becomes opaque.
+/// Lays `img` over `background` (Porter-Duff "over"). On an opaque
+/// background every pixel becomes opaque; a see-through one stays see-through
+/// where the picture is.
 pub(crate) fn composite_over(img: &mut Image, background: Rgba) {
+    let ba = background[3] as u32;
     for y in 0..img.height() {
         for x in 0..img.width() {
             let p = img.pixel(x, y);
             let a = p[3] as u32;
-            let c =
-                |i: usize| ((p[i] as u32 * a + background[i] as u32 * (255 - a) + 127) / 255) as u8;
-            img.set_pixel(x, y, [c(0), c(1), c(2), 255]);
+            // 255 x the resulting alpha
+            let d = a * 255 + ba * (255 - a);
+            if d == 0 {
+                img.set_pixel(x, y, background);
+                continue;
+            }
+            // rounding d * 127 / 255 keeps the opaque case (d = 255 * 255)
+            // exactly (v * a + bg * (255 - a) + 127) / 255
+            let c = |i: usize| {
+                ((p[i] as u32 * a * 255 + background[i] as u32 * ba * (255 - a) + d * 127 / 255)
+                    / d) as u8
+            };
+            img.set_pixel(x, y, [c(0), c(1), c(2), ((d + 127) / 255) as u8]);
         }
     }
 }
@@ -540,6 +553,49 @@ mod reference_tests {
                     assert!(
                         (got as f64 - want.round()).abs() <= 1.0,
                         "({r},{g},{b}): got {got}, BT.601 {want:.2}"
+                    );
+                }
+            }
+        }
+    }
+
+    // On a see-through background the result follows Porter-Duff "over":
+    // alpha = a + b(1 - a), colour = (c a + bg b (1 - a)) / alpha, within 1
+    // level; where both are fully transparent the background is kept.
+    #[test]
+    fn composite_over_a_see_through_background_matches_porter_duff() {
+        for bg in [
+            [255, 255, 255, 0],
+            [10, 200, 77, 1],
+            [128, 1, 254, 128],
+            [9, 9, 9, 254],
+        ] {
+            let pixels: Vec<u8> = (0..256u32)
+                .flat_map(|a| {
+                    (0..256u32)
+                        .step_by(15)
+                        .flat_map(move |v| [v as u8, (255 - v) as u8, 40, a as u8])
+                })
+                .collect();
+            let mut img = Image::from_rgba(pixels.len() as u32 / 4, 1, pixels.clone()).unwrap();
+            composite_over(&mut img, bg);
+            for (x, src) in pixels.chunks(4).enumerate() {
+                let got = img.pixel(x as u32, 0);
+                let (a, b) = (src[3] as f64 / 255.0, bg[3] as f64 / 255.0);
+                let out_a = a + b * (1.0 - a);
+                if out_a == 0.0 {
+                    assert_eq!(got, bg);
+                    continue;
+                }
+                assert!(
+                    (got[3] as f64 - (out_a * 255.0).round()).abs() <= 1.0,
+                    "{src:?} over {bg:?}: {got:?}"
+                );
+                for c in 0..3 {
+                    let want = (src[c] as f64 * a + bg[c] as f64 * b * (1.0 - a)) / out_a;
+                    assert!(
+                        (got[c] as f64 - want.round()).abs() <= 1.0,
+                        "{src:?} over {bg:?}: {got:?}, want {want:.2}"
                     );
                 }
             }

@@ -86,13 +86,20 @@ pub(crate) fn prepare_picture(
     picture: &Picture,
     art: &ArtOptions,
 ) -> Image {
+    // Transparency and padding show the light colour. Mono splits at mid
+    // brightness afterwards, so there they are white until the split turns
+    // them light (a light colour below mid-grey would otherwise turn dark).
+    let background = match art.color {
+        ColorMode::Color => style.light,
+        ColorMode::Mono => [255; 4],
+    };
     let mut src = picture.as_image().clone();
-    composite_over(&mut src, style.light);
+    composite_over(&mut src, background);
     let mut layer = fit(
         &src,
         code.size() as u32 * style.module_px,
         art.fit,
-        style.light,
+        background,
     );
     adjust(&mut layer, art.contrast, art.brightness);
     if art.color == ColorMode::Mono {

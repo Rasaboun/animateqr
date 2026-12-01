@@ -429,7 +429,6 @@ fn transparent_picture_pixels_show_the_light_colour() {
 // With a see-through light colour, transparent picture pixels stay see-through like the margin.
 // (style.rs allows it: "a transparent background is fine".)
 #[test]
-#[ignore = "BUG: transparent picture pixels turn opaque when the light colour is see-through"]
 fn transparent_picture_stays_see_through_on_a_see_through_background() {
     let mut s = Style::default();
     s.light = [255, 255, 255, 0];
@@ -447,7 +446,6 @@ fn transparent_picture_stays_see_through_on_a_see_through_background() {
 // Style allows dark black with light grey 110 (contrast 110 >= 51), but mono
 // splits at a fixed 128, after transparency has become the light colour.
 #[test]
-#[ignore = "BUG: mono turns transparent areas and padding dark when the light colour is below mid-grey"]
 fn mono_keeps_transparent_areas_light_with_a_dim_light_colour() {
     let mut s = Style::default();
     s.light = [110, 110, 110, 255];

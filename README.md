@@ -112,7 +112,7 @@ quality 70, and a slight blur. `check()` runs one of those decoders at run time.
 
 Faint codes are refused twice. Drawing needs the light colour to be at least 20% brighter
 than the dark one (20% is the lowest passing contrast grade in ISO/IEC 15415). And
-`check()` fails any image whose darkest and lightest pixels differ by less than 20%,
+`check()` fails any code whose darkest and lightest pixels, measured within the code itself, differ by less than 20%,
 because software decoders read faint codes that phone cameras often miss.
 
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
