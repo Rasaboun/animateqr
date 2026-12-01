@@ -17,7 +17,7 @@ One Rust core, shipped as:
 |---|---|
 | Rust | `animateqr` on crates.io |
 | Browsers, workers, Node | `animateqr` on npm (WebAssembly, Promise-based) |
-| iOS, Android, anything with a C ABI | `libanimateqr` + `animateqr.h` |
+| iOS, Android, anything with a C ABI | static/dynamic library + `animateqr.h` (`libanimateqr.a` in the XCFramework, `libanimateqr_ffi.so` on Android) |
 | Command line | `animateqr-cli` (`cargo install animateqr-cli`) |
 
 ## Quick start
@@ -46,19 +46,31 @@ gif.finish()?;
 
 ### JavaScript
 
-Every function returns a Promise. In browsers, call the default export once before anything
-else: `await init()`. In Node, no setup is needed.
+Every function returns a Promise.
+
+**Node:**
 
 ```js
-import init, { generate, generateSvg, generateGif, check } from "animateqr";
-
-await init(); // browsers only
+import { generate, generateSvg, generateGif, check } from "animateqr";
 
 const png = await generate("https://example.com", { art: { picture: photoBytes } }, "png");
 const svg = await generateSvg("https://example.com", { modulePx: 10 });
 const gif = await generateGif("https://example.com", {}, gifBytes);
 const { passed } = await check(png, "https://example.com");
 ```
+
+**Browsers and workers:** load the WebAssembly once with the default export before calling anything:
+
+```js
+import init, { generate } from "animateqr";
+
+await init();
+const png = await generate("https://example.com", {}, "png");
+```
+
+Video frames can be pushed one at a time with `GifBuilder` (`pushFrame` takes `ImageData.data`).
+TypeScript types are included. The generated types use `Symbol.dispose`, so set `lib` to
+`esnext` or turn on `skipLibCheck`.
 
 ### C (iOS, Android)
 
