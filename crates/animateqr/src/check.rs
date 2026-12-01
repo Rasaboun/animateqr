@@ -14,6 +14,13 @@ pub struct ScanReport {
 /// back as `expected_text`. Strong evidence a code scans, not a promise
 /// about every phone camera.
 pub fn check(image: &Image, expected_text: &str) -> ScanReport {
+    if image.width() == 0 || image.height() == 0 {
+        // nothing to decode (and rqrr panics on an empty side)
+        return ScanReport {
+            passed: false,
+            decoded_text: None,
+        };
+    }
     let grey: Vec<u8> = image
         .pixels()
         .as_chunks::<4>()

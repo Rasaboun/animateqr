@@ -53,3 +53,12 @@ fn check_reads_softened_edges() {
     let soft = Image::from_rgba(soft.width(), soft.height(), soft.into_raw()).unwrap();
     assert!(check(&soft, &text).passed);
 }
+
+#[test]
+fn check_handles_empty_images() {
+    for (w, h) in [(0, 0), (0, 5), (5, 0), (1, 1)] {
+        let r = check(&Image::new(w, h, [255; 4]), "hello");
+        assert!(!r.passed, "{w}x{h}");
+        assert_eq!(r.decoded_text, None, "{w}x{h}");
+    }
+}

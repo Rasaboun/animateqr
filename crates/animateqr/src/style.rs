@@ -40,7 +40,9 @@ impl Style {
         if !(4..=MAX_QUIET_ZONE).contains(&self.quiet_zone) {
             return Err(Error::InvalidOption("quiet_zone must be 4..=16"));
         }
-        if luma(self.light) <= luma(self.dark) {
+        // compare the colours as they look over white, so a see-through
+        // dark colour is refused while a transparent background is fine
+        if luma(over_white(self.light)) <= luma(over_white(self.dark)) {
             return Err(Error::InvalidOption(
                 "light colour must be lighter than dark colour",
             ));
@@ -52,6 +54,12 @@ impl Style {
     pub(crate) fn side_px(&self, modules: usize) -> u32 {
         (modules as u32 + 2 * self.quiet_zone) * self.module_px
     }
+}
+
+fn over_white(c: Rgba) -> Rgba {
+    let a = c[3] as u32;
+    let f = |v: u8| ((v as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+    [f(c[0]), f(c[1]), f(c[2]), 255]
 }
 
 /// How a picture is fitted into the square code area.

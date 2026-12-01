@@ -64,3 +64,20 @@ fn shared_types_are_send_sync() {
     a::<animateqr::Code>();
     a::<animateqr::Image>();
 }
+
+// Colours are compared as they look over white: an invisible dark colour
+// (e.g. a C caller who leaves alpha at 0) cannot scan, while a transparent
+// light background is fine. Faint-but-visible pairs are a contrast question,
+// left to later contrast checks like other low-contrast pairs.
+#[test]
+fn transparent_dark_is_refused_transparent_light_is_allowed() {
+    let mut s = Style::default();
+    s.dark = [0, 0, 0, 0];
+    assert!(matches!(
+        Renderer::cpu().render(&code("x"), &s),
+        Err(Error::InvalidOption(_))
+    ));
+    let mut s = Style::default();
+    s.light = [255, 255, 255, 0];
+    assert!(Renderer::cpu().render(&code("x"), &s).is_ok());
+}
