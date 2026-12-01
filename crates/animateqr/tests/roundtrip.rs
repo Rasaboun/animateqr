@@ -36,14 +36,15 @@ fn texts() -> impl Strategy<Value = String> {
         1..30,
     )
     .prop_map(|c| c.into_iter().collect::<String>());
+    // unicode weighted up: it is the text most likely to be mangled
     prop_oneof![
-        "[ -~]{1,80}",
-        unicode,
-        "[0-9]{1,200}",
-        "[0-9A-Z $%*+./:-]{1,120}",
-        "https?://[a-z0-9]{1,12}\\.(com|org|io|fr)(/[a-zA-Z0-9_~.-]{1,8}){0,3}(\\?[a-z]{1,4}=[a-zA-Z0-9%]{1,8})?",
-        "[ \t\r\n]{0,3}[a-z]{1,10}([ \t\r\n]{1,4}[a-z]{1,10}){0,4}[ \t\r\n]{0,3}",
-        "[ \t\n]{1,10}",
+        1 => "[ -~]{1,80}",
+        4 => unicode,
+        1 => "[0-9]{1,200}",
+        1 => "[0-9A-Z $%*+./:-]{1,120}",
+        1 => "https?://[a-z0-9]{1,12}\\.(com|org|io|fr)(/[a-zA-Z0-9_~.-]{1,8}){0,3}(\\?[a-z]{1,4}=[a-zA-Z0-9%]{1,8})?",
+        1 => "[ \t\r\n]{0,3}[a-z]{1,10}([ \t\r\n]{1,4}[a-z]{1,10}){0,4}[ \t\r\n]{0,3}",
+        1 => "[ \t\n]{1,10}",
     ]
 }
 
