@@ -52,8 +52,9 @@ pub struct AnimateqrOptions {
     pub fit: u8,
     pub contrast: f32,
     pub brightness: f32,
-    /// 0 colour; any other value black-and-white. A byte, not a C `bool`:
-    /// a `bool` holding anything but 0 or 1 is undefined behaviour in Rust.
+    // A byte, not a C `bool`: a `bool` holding anything but 0 or 1 is
+    // undefined behaviour in Rust.
+    /// 0 colour; any other value black-and-white.
     pub mono: u8,
     pub dot_ratio: f32,
     pub max_width: u32,
