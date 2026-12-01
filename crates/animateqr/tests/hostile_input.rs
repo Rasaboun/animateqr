@@ -515,7 +515,18 @@ fn oversized_declared_sizes_are_refused_before_allocating() {
     // 5000 is past the 4096 default yet small enough (100 MB as RGBA) that
     // a check done too late really allocates, so the allocation tracker sees
     // it; with gigantic sizes such a bug would crash instead.
+    let wide_png = {
+        // Real pixel data (4.9 MB as RGBA), so a decoder could fill it.
+        let img = RgbaImage::from_pixel(4097, 300, image::Rgba([9, 9, 9, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, ImageFormat::Png).unwrap();
+        out.into_inner()
+    };
     assert_refused_cheaply(vec![
+        (
+            "valid PNG 4097x300",
+            Box::new(move || decode_default(&wide_png)),
+        ),
         (
             "PNG 5000x5000",
             Box::new(|| decode_default(&common::png_header_only(5000, 5000))),
