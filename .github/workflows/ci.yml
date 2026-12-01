@@ -75,3 +75,19 @@ jobs:
           targets: aarch64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: cargo ndk -t arm64-v8a build -p animateqr-ffi
+
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+      - run: cargo clippy -p animateqr-wasm --all-targets --target wasm32-unknown-unknown -- -D warnings
+      - run: wasm-pack test --node crates/animateqr-wasm
+      - run: crates/animateqr-wasm/scripts/build-npm.sh
+      - run: node crates/animateqr-wasm/test/smoke.mjs

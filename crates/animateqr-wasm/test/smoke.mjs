@@ -1,0 +1,59 @@
+// Smoke test of the built npm package (run scripts/build-npm.sh first).
+// Loads the entry that package.json's "node" export condition points to.
+import { readFileSync } from "node:fs";
+
+const pkg = new URL("../pkg/", import.meta.url);
+const { exports } = JSON.parse(readFileSync(new URL("package.json", pkg)));
+const aqr = (await import(new URL(exports["."].node.default, pkg))).default;
+
+let failed = false;
+const ok = (cond, what) => {
+  console.log(`${cond ? "ok  " : "FAIL"} ${what}`);
+  failed ||= !cond;
+};
+const rejects = async (promise, needle, what) => {
+  try {
+    await promise;
+    ok(false, `${what} (resolved)`);
+  } catch (e) {
+    ok(typeof e === "string" && e.includes(needle), `${what}: ${e}`);
+  }
+};
+
+const png = await aqr.generate("héllo https://x.io/?a=1&b=2", {}, "png");
+ok(png instanceof Uint8Array && png[1] === 0x50, "generate png");
+const r = await aqr.check(png, "héllo https://x.io/?a=1&b=2");
+ok(r.passed === true && r.decodedText === "héllo https://x.io/?a=1&b=2", "check passes and round-trips text");
+
+const art = { ecLevel: "H", dark: [20, 20, 60, 255], light: [250, 250, 240, 255], art: { picture: png, fit: "cover", color: "mono", dotRatio: 0.5 }, limits: { maxTotalPixels: 4e6 } };
+const jpeg = await aqr.generate("art", art, "jpeg", 80);
+ok(jpeg[0] === 0xff && jpeg[1] === 0xd8, "art jpeg");
+ok((await aqr.check(jpeg, "art")).passed, "art jpeg scans");
+
+const svg = await aqr.generateSvg("hello", {});
+ok(svg.startsWith("<svg") || svg.startsWith("<?xml"), "generateSvg basic");
+ok((await aqr.generateSvg("hello", art)).includes("data:image/png;base64,"), "generateSvg art embeds the picture");
+
+// 1x1 white PNG: decodes, but holds no code
+const blank = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+const none = await aqr.check(blank, "hello");
+ok(none.passed === false && none.decodedText === null, "check on a blank image gives decodedText null");
+
+ok((await aqr.generate("hello", { art: undefined, limits: null, modulePx: undefined }, "png")).length > 0, "undefined/null options mean defaults");
+
+const b = await aqr.GifBuilder.create("hello", { repeat: 0 });
+const frame = new Uint8ClampedArray(32 * 32 * 4).fill(200); // like ImageData.data
+await Promise.all([b.pushFrame(frame, 32, 32, 40), b.pushFrame(frame, 32, 32, 40)]);
+const gif = await b.finish();
+ok(String.fromCharCode(...gif.slice(0, 6)) === "GIF89a", "GifBuilder");
+await rejects(b.finish(), "finished", "finish twice rejects");
+const again = await aqr.generateGif("hello", {}, gif);
+ok(String.fromCharCode(...again.slice(0, 3)) === "GIF", "generateGif");
+
+await rejects(aqr.generate("hello", { modulePx: 2 }, "png"), "module_px", "bad modulePx rejects");
+await rejects(aqr.generate("hello", {}, "jpeg", 300), "quality", "jpegQuality 300 rejects");
+await rejects(aqr.generate("hello", { ecLevel: "X" }, "png"), "ecLevel", "bad ecLevel rejects (names the field)");
+await rejects(aqr.generate("", {}, "png"), "text", "empty text rejects");
+await rejects(aqr.generate("hello", { art: { fit: "fill" } }, "png"), "art.fit", "bad art.fit rejects (names the path)");
+
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>animateqr wasm benchmark</title>
+<p>Build with <code>scripts/build-npm.sh</code>, serve <code>crates/animateqr-wasm</code> over HTTP
+(for example <code>python3 -m http.server -d crates/animateqr-wasm</code>), open <code>/bench/</code>
+and press Run. Close other tabs; the page freezes while a scenario runs.</p>
+<button id="run">Run</button>
+<pre id="out"></pre>
+<script type="module">
+  import init, * as aqr from "../pkg/web/animateqr_wasm.js";
+  import { run } from "./bench.mjs";
+  const out = document.getElementById("out");
+  const log = (line) => {
+    out.textContent += line + "\n";
+    return new Promise((done) => setTimeout(done, 50));
+  };
+  document.getElementById("run").onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      await init();
+      await log(navigator.userAgent);
+      await run(aqr, log);
+    } catch (err) {
+      await log(`error: ${err}`);
+    }
+    e.target.disabled = false;
+  };
+</script>

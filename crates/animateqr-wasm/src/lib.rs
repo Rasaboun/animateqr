@@ -1,0 +1,309 @@
+//! WebAssembly bindings for animateqr (npm package `animateqr`). Every call
+//! returns a Promise; errors reject with a message string.
+use animateqr::{
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, GifWriter, Limits,
+    Picture, Renderer, Style,
+};
+use js_sys::Uint8Array;
+use serde::Deserialize;
+use std::cell::RefCell;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(typescript_custom_section)]
+const TS_TYPES: &str = r#"
+export type Rgba = [number, number, number, number];
+export type Options = {
+  ecLevel?: "L" | "M" | "Q" | "H"; version?: number; modulePx?: number; quietZone?: number;
+  dark?: Rgba; light?: Rgba;
+  art?: { picture?: Uint8Array; fit?: "contain" | "cover"; contrast?: number; brightness?: number;
+    color?: "color" | "mono"; dotRatio?: number };
+  limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
+  repeat?: number;
+};
+export type ScanReport = { passed: boolean; decodedText: string | null };
+"#;
+
+/// The JS options object; absent fields keep the core defaults.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Options {
+    ec_level: Option<Ec>,
+    version: Option<u8>,
+    module_px: Option<u32>,
+    quiet_zone: Option<u32>,
+    dark: Option<[u8; 4]>,
+    light: Option<[u8; 4]>,
+    // Option so an explicit `undefined`/`null` means "defaults" too
+    art: Option<Art>,
+    limits: Option<LimitOptions>,
+    repeat: Option<u16>,
+}
+
+#[derive(Deserialize)]
+enum Ec {
+    L,
+    M,
+    Q,
+    H,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Art {
+    #[serde(with = "serde_bytes")]
+    picture: Option<Vec<u8>>,
+    fit: Option<FitOption>,
+    contrast: Option<f32>,
+    brightness: Option<f32>,
+    color: Option<ColorOption>,
+    dot_ratio: Option<f32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FitOption {
+    Contain,
+    Cover,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ColorOption {
+    Color,
+    Mono,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct LimitOptions {
+    max_width: Option<u32>,
+    max_height: Option<u32>,
+    max_frames: Option<u32>,
+    max_total_pixels: Option<u64>,
+}
+
+/// Everything a call needs, built from the JS options.
+struct Parsed {
+    code: Code,
+    style: Style,
+    art: ArtOptions,
+    limits: Limits,
+    repeat: Option<u16>,
+    picture: Option<Vec<u8>>,
+}
+
+fn err(e: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
+    let o: Options = if options.is_undefined() || options.is_null() {
+        Options::default()
+    } else {
+        serde_path_to_error::deserialize(serde_wasm_bindgen::Deserializer::from(options)).map_err(
+            |e| {
+                // the inner message is a JS Error rendered as "Error: ..."
+                let msg = e.inner().to_string();
+                let msg = msg.trim_start_matches("Error: ");
+                err(format!("invalid option: {}: {msg}", e.path()))
+            },
+        )?
+    };
+    let mut encode = EncodeOptions::default();
+    if let Some(ec) = o.ec_level {
+        encode.ec_level = match ec {
+            Ec::L => EcLevel::L,
+            Ec::M => EcLevel::M,
+            Ec::Q => EcLevel::Q,
+            Ec::H => EcLevel::H,
+        };
+    }
+    encode.version = o.version;
+    let mut style = Style::default();
+    style.module_px = o.module_px.unwrap_or(style.module_px);
+    style.quiet_zone = o.quiet_zone.unwrap_or(style.quiet_zone);
+    style.dark = o.dark.unwrap_or(style.dark);
+    style.light = o.light.unwrap_or(style.light);
+    let (oa, ol) = (o.art.unwrap_or_default(), o.limits.unwrap_or_default());
+    let mut art = ArtOptions::default();
+    if let Some(fit) = oa.fit {
+        art.fit = match fit {
+            FitOption::Contain => Fit::Contain,
+            FitOption::Cover => Fit::Cover,
+        };
+    }
+    if let Some(color) = oa.color {
+        art.color = match color {
+            ColorOption::Color => ColorMode::Color,
+            ColorOption::Mono => ColorMode::Mono,
+        };
+    }
+    art.contrast = oa.contrast.unwrap_or(art.contrast);
+    art.brightness = oa.brightness.unwrap_or(art.brightness);
+    art.dot_ratio = oa.dot_ratio.unwrap_or(art.dot_ratio);
+    let mut limits = Limits::default();
+    limits.max_width = ol.max_width.unwrap_or(limits.max_width);
+    limits.max_height = ol.max_height.unwrap_or(limits.max_height);
+    limits.max_frames = ol.max_frames.unwrap_or(limits.max_frames);
+    limits.max_total_pixels = ol.max_total_pixels.unwrap_or(limits.max_total_pixels);
+    Ok(Parsed {
+        code: Code::encode(text, &encode).map_err(err)?,
+        style,
+        art,
+        limits,
+        repeat: o.repeat,
+        picture: oa.picture,
+    })
+}
+
+impl Parsed {
+    fn gif_options(&self) -> GifOptions {
+        let mut g = GifOptions::default();
+        g.repeat = self.repeat;
+        g.limits = self.limits;
+        g
+    }
+}
+
+/// Renders a PNG or JPEG (an art code if `options.art.picture` is set).
+/// `jpegQuality` is 1..=100, default 90.
+#[wasm_bindgen]
+pub async fn generate(
+    text: String,
+    #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "\"png\" | \"jpeg\"")] format: String,
+    #[wasm_bindgen(js_name = "jpegQuality")] jpeg_quality: Option<u32>,
+) -> Result<Uint8Array, JsValue> {
+    let p = parse(&text, options)?;
+    let renderer = Renderer::cpu();
+    let image = match &p.picture {
+        Some(bytes) => {
+            let picture = Picture::decode(bytes, &p.limits).map_err(err)?;
+            renderer.render_art(&p.code, &p.style, &picture, &p.art)
+        }
+        None => renderer.render(&p.code, &p.style),
+    }
+    .map_err(err)?;
+    let bytes = match format.as_str() {
+        "png" => animateqr::png(&image),
+        // out-of-range values become 0, which the core rejects by name
+        "jpeg" => animateqr::jpeg(
+            &image,
+            u8::try_from(jpeg_quality.unwrap_or(90)).unwrap_or(0),
+        ),
+        _ => return Err(err(r#"invalid option: format must be "png" or "jpeg""#)),
+    }
+    .map_err(err)?;
+    Ok(bytes.as_slice().into())
+}
+
+/// Renders an SVG (an art code if `options.art.picture` is set).
+#[wasm_bindgen(js_name = "generateSvg")]
+pub async fn generate_svg(
+    text: String,
+    #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
+) -> Result<String, JsValue> {
+    let p = parse(&text, options)?;
+    match &p.picture {
+        Some(bytes) => {
+            let picture = Picture::decode(bytes, &p.limits).map_err(err)?;
+            animateqr::svg_art(&p.code, &p.style, &picture, &p.art)
+        }
+        None => animateqr::svg(&p.code, &p.style),
+    }
+    .map_err(err)
+}
+
+/// Blends every frame of `gif` into an art code and returns the new GIF.
+#[wasm_bindgen(js_name = "generateGif")]
+pub async fn generate_gif(
+    text: String,
+    #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
+    gif: Uint8Array,
+) -> Result<Uint8Array, JsValue> {
+    let p = parse(&text, options)?;
+    let out = animateqr::gif_from_gif(
+        &Renderer::cpu(),
+        &p.code,
+        &p.style,
+        &p.art,
+        &gif.to_vec(),
+        &p.gif_options(),
+    )
+    .map_err(err)?;
+    Ok(out.as_slice().into())
+}
+
+/// Builds an animated art code from frames pushed one at a time (e.g. from
+/// a video). `options.art.picture` is ignored: each frame is the picture.
+#[wasm_bindgen]
+pub struct GifBuilder {
+    // async exports can only borrow &self, so the writer sits in a RefCell;
+    // `finish` takes it out, after which every call rejects.
+    writer: RefCell<Option<GifWriter<Vec<u8>>>>,
+    limits: Limits,
+}
+
+#[wasm_bindgen]
+impl GifBuilder {
+    pub async fn create(
+        text: String,
+        #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
+    ) -> Result<GifBuilder, JsValue> {
+        let p = parse(&text, options)?;
+        let writer = Renderer::cpu()
+            .gif_writer(&p.code, &p.style, &p.art, Vec::new(), &p.gif_options())
+            .map_err(err)?;
+        Ok(GifBuilder {
+            writer: RefCell::new(Some(writer)),
+            limits: p.limits,
+        })
+    }
+
+    /// Adds one RGBA frame (same layout as `ImageData.data`).
+    #[wasm_bindgen(js_name = "pushFrame")]
+    pub async fn push_frame(
+        &self,
+        rgba: Uint8Array,
+        width: u32,
+        height: u32,
+        #[wasm_bindgen(js_name = "delayMs")] delay_ms: u32,
+    ) -> Result<(), JsValue> {
+        let picture =
+            Picture::from_rgba(width, height, rgba.to_vec(), &self.limits).map_err(err)?;
+        self.writer
+            .borrow_mut()
+            .as_mut()
+            .ok_or_else(finished)?
+            .push_frame(&picture, delay_ms)
+            .map_err(err)
+    }
+
+    /// Writes the GIF trailer and returns the file.
+    pub async fn finish(&self) -> Result<Uint8Array, JsValue> {
+        let writer = self.writer.borrow_mut().take().ok_or_else(finished)?;
+        Ok(writer.finish().map_err(err)?.as_slice().into())
+    }
+}
+
+fn finished() -> JsValue {
+    err("GifBuilder is already finished")
+}
+
+/// Decodes a PNG/JPEG/GIF/WebP image and reports whether its QR code reads
+/// back as `expectedText`: `{ passed, decodedText }`, where `decodedText` is
+/// null when nothing decoded.
+#[cfg(feature = "scan-check")]
+#[wasm_bindgen(unchecked_return_type = "ScanReport")]
+pub async fn check(
+    image: Uint8Array,
+    #[wasm_bindgen(js_name = "expectedText")] expected_text: String,
+) -> Result<JsValue, JsValue> {
+    let picture = Picture::decode(&image.to_vec(), &Limits::default()).map_err(err)?;
+    let report = animateqr::check(picture.as_image(), &expected_text);
+    let out = js_sys::Object::new();
+    js_sys::Reflect::set(&out, &"passed".into(), &report.passed.into())?;
+    let text = report.decoded_text.map_or(JsValue::NULL, JsValue::from);
+    js_sys::Reflect::set(&out, &"decodedText".into(), &text)?;
+    Ok(out.into())
+}

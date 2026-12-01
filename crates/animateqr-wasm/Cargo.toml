@@ -1,0 +1,32 @@
+[package]
+name = "animateqr-wasm"
+description = "WebAssembly bindings for animateqr, published to npm as `animateqr`."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["scan-check"]
+scan-check = ["animateqr/scan-check"]
+
+[dependencies]
+# Never enable the core's "parallel" feature here: wasm has no threads.
+animateqr = { path = "../animateqr", default-features = false, features = ["png", "jpeg", "svg", "gif"] }
+wasm-bindgen = "0.2.100"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6"
+serde_bytes = "0.11"
+serde_path_to_error = "0.1"
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+sha2 = "0.10"
