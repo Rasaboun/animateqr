@@ -4,6 +4,7 @@ use fast_qr::{ECL, ModuleType, QRBuilder, Version};
 
 /// Error-correction level: how much of the code can be damaged and still scan
 /// (about 7 %, 15 %, 25 % and 30 %).
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EcLevel {
     L,
@@ -23,6 +24,7 @@ pub struct EncodeOptions {
 }
 
 /// What a module (one square of the code) is for.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModuleRole {
     /// Carries data or error correction; may be blended with a picture.

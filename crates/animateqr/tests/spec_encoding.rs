@@ -119,6 +119,7 @@ fn data_codewords(v: u8, ec: EcLevel) -> usize {
         EcLevel::M => R::M,
         EcLevel::Q => R::Q,
         EcLevel::H => R::H,
+        other => panic!("no ISO table for {other:?}"),
     };
     let ver = Version::getVersionForNumber(v as u32).unwrap();
     let theirs = ver.getTotalCodewords() - ver.getECBlocksForLevel(r).getTotalECCodewords();
@@ -213,6 +214,7 @@ fn level_bits(ec: EcLevel) -> u16 {
         EcLevel::M => 0,
         EcLevel::Q => 3,
         EcLevel::H => 2,
+        other => panic!("no ISO indicator for {other:?}"),
     }
 }
 

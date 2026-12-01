@@ -329,7 +329,15 @@ fn cases() -> Vec<Case> {
             "art_mono",
             Art(0, 90),
             Some("art"),
-            |o| o.mono = true,
+            |o| o.mono = 1,
+            |e| e.art.color = ColorMode::Mono,
+        ),
+        // C callers may store any byte; every non-zero one means black-and-white
+        c(
+            "art_mono_any_nonzero_byte",
+            Art(0, 90),
+            Some("art"),
+            |o| o.mono = 0xff,
             |e| e.art.color = ColorMode::Mono,
         ),
         // 0.3 x 8 px = 2.4 -> 2 px dots instead of 0.6 x 8 = 4.8 -> 5 px
@@ -375,7 +383,7 @@ fn cases() -> Vec<Case> {
             Some("gif_input"),
             |o| {
                 (o.mono, o.dark, o.ec_level, o.module_px, o.quiet_zone) =
-                    (true, [48, 16, 16, 255], 3, 9, 5);
+                    (1, [48, 16, 16, 255], 3, 9, 5);
             },
             |e| {
                 e.art.color = ColorMode::Mono;
@@ -391,7 +399,7 @@ fn cases() -> Vec<Case> {
             GifWriter,
             Some("gif_writer"),
             |o| {
-                (o.mono, o.dot_ratio, o.light) = (true, 0.4, [250, 240, 200, 255]);
+                (o.mono, o.dot_ratio, o.light) = (1, 0.4, [250, 240, 200, 255]);
             },
             |e| {
                 e.art.color = ColorMode::Mono;

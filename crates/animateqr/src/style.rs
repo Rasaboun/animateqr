@@ -66,6 +66,7 @@ fn over_white(c: Rgba) -> Rgba {
 }
 
 /// How a picture is fitted into the square code area.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Fit {
     /// Whole picture visible, padded with the light colour.
@@ -76,6 +77,7 @@ pub enum Fit {
 }
 
 /// Whether an art code keeps the picture's colours.
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ColorMode {
     /// Keep the picture's colours.

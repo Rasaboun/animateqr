@@ -52,7 +52,9 @@ pub struct AnimateqrOptions {
     pub fit: u8,
     pub contrast: f32,
     pub brightness: f32,
-    pub mono: bool,
+    /// 0 colour; any other value black-and-white. A byte, not a C `bool`:
+    /// a `bool` holding anything but 0 or 1 is undefined behaviour in Rust.
+    pub mono: u8,
     pub dot_ratio: f32,
     pub max_width: u32,
     pub max_height: u32,
@@ -192,7 +194,7 @@ fn parse(text: &str, o: &AnimateqrOptions) -> animateqr::Result<Parsed> {
     };
     art.contrast = o.contrast;
     art.brightness = o.brightness;
-    art.color = if o.mono {
+    art.color = if o.mono != 0 {
         ColorMode::Mono
     } else {
         ColorMode::Color
@@ -228,7 +230,7 @@ pub extern "C" fn animateqr_options_default() -> AnimateqrOptions {
         fit: art.fit as u8,
         contrast: art.contrast,
         brightness: art.brightness,
-        mono: art.color == ColorMode::Mono,
+        mono: u8::from(art.color == ColorMode::Mono),
         dot_ratio: art.dot_ratio,
         max_width: limits.max_width,
         max_height: limits.max_height,

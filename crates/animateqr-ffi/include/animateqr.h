@@ -64,7 +64,10 @@ typedef struct AnimateqrOptions {
   uint8_t fit;
   float contrast;
   float brightness;
-  bool mono;
+  /**
+   * 0 colour; any other value black-and-white.
+   */
+  uint8_t mono;
   float dot_ratio;
   uint32_t max_width;
   uint32_t max_height;
