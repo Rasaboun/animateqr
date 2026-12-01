@@ -107,10 +107,16 @@ jobs:
       - run: crates/animateqr-ffi/scripts/build-android.sh --abi x86_64
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      # The emulator needs several GB of free disk, and the runner ran out
+      # ("Not enough space to create userdata partition"). The Rust build
+      # folder is no longer needed: the .so is already in src/main/jniLibs.
+      - name: Free disk space for the emulator
+        run: rm -rf target && df -h .
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
+          disk-size: 2G
           working-directory: bindings/android
           script: ./gradlew --no-daemon connectedDebugAndroidTest
 
