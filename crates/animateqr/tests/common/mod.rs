@@ -138,3 +138,21 @@ pub fn assert_golden(name: &str, bytes: &[u8]) {
         .unwrap_or_else(|_| panic!("missing {path:?}; run with ANIMATEQR_BLESS=1"));
     assert_eq!(hex, want.trim(), "output bytes changed for golden '{name}'");
 }
+
+/// Renders an SVG at its declared width and height.
+pub fn rasterize_svg(svg: &str) -> animateqr::Image {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let size = tree.size().to_int_size();
+    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height()).unwrap();
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    let px = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    animateqr::Image::from_rgba(size.width(), size.height(), px).unwrap()
+}

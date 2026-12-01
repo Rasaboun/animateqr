@@ -13,6 +13,8 @@ mod output;
 mod picture;
 mod render;
 mod style;
+#[cfg(feature = "svg")]
+mod svg;
 mod transform;
 
 #[cfg(feature = "scan-check")]
@@ -28,3 +30,5 @@ pub use output::png;
 pub use picture::Picture;
 pub use render::Renderer;
 pub use style::{ArtOptions, ColorMode, Fit, Style};
+#[cfg(feature = "svg")]
+pub use svg::{svg, svg_art};
