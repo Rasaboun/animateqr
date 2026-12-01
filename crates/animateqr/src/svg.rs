@@ -19,7 +19,7 @@ pub fn svg(code: &Code, style: &Style) -> Result<String> {
 /// function modules and true-QR dots as vector shapes on top.
 pub fn svg_art(code: &Code, style: &Style, picture: &Picture, art: &ArtOptions) -> Result<String> {
     style.validate()?;
-    art.validate()?;
+    art.validate(style)?;
     let layer = png(&prepare_picture(code, style, picture, art))?;
     let (qz, n) = (style.quiet_zone, code.size());
     let mut out = header(code, style);

@@ -60,8 +60,8 @@ fn data_modules_show_dot_and_picture() {
         )
         .unwrap();
     let (x, y) = first_data(&c);
-    // default dot = round(8 * 0.45) = 4 px, offset 2
-    for s in 2..6 {
+    // default dot = round(8 * 0.6) = 5 px, offset 1
+    for s in 1..6 {
         assert_eq!(block(&img, x, y, s, s), qr(&c, x, y));
     }
     assert_eq!(block(&img, x, y, 0, 0), [255, 0, 0, 255]);
@@ -152,4 +152,40 @@ fn art_outputs_are_stable() {
             .unwrap();
         common::assert_golden(n, &png(&img).unwrap());
     }
+}
+
+// Every module size the API accepts for art codes must pass the scan
+// harness with default options (see docs/tuning.md).
+#[test]
+fn art_codes_scan_at_every_module_size() {
+    for px in (8..=16).chain([20, 24, 28, 32]) {
+        for (name, pic) in common::pictures::fixture_pictures() {
+            for color in [ColorMode::Color, ColorMode::Mono] {
+                let mut s = Style::default();
+                s.module_px = px;
+                let mut a = ArtOptions::default();
+                a.color = color;
+                let img = Renderer::cpu().render_art(&hello(), &s, &pic, &a).unwrap();
+                let failures = common::scan_failures(&img, "hello");
+                assert!(
+                    failures.is_empty(),
+                    "module_px {px} {name} {color:?}: {failures:?}"
+                );
+            }
+        }
+    }
+}
+
+// Below 8 px per module, art codes do not survive the scan degradations at
+// any dot size, so they are refused.
+#[test]
+fn art_codes_need_module_px_8() {
+    let mut s = Style::default();
+    s.module_px = 7;
+    let pic = &common::pictures::fixture_pictures()[0].1;
+    assert!(matches!(
+        Renderer::cpu().render_art(&hello(), &s, pic, &ArtOptions::default()),
+        Err(Error::InvalidOption(_))
+    ));
+    assert!(Renderer::cpu().render(&hello(), &s).is_ok()); // plain codes keep 4..=32
 }

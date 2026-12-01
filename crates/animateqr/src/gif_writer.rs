@@ -38,7 +38,7 @@ impl Renderer {
         options: &GifOptions,
     ) -> Result<GifWriter<W>> {
         style.validate()?;
-        art.validate()?;
+        art.validate(style)?;
         if style.dark[3] != 255 || style.light[3] != 255 {
             return Err(Error::InvalidOption(
                 "GIF output needs opaque dark and light colours",

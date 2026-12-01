@@ -99,7 +99,7 @@ decoders** (rqrr and rxing). It also decodes after these degradations: half size
 quality 70, and a slight blur. `check()` runs one of those decoders at run time.
 
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
-size or lighting. Smaller dots than the default (`dot_ratio` below 0.45) look more like the
+size or lighting. Smaller dots than the default (`dot_ratio` below 0.6) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.
 
 ## Same output everywhere

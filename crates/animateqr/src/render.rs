@@ -40,7 +40,7 @@ impl Renderer {
         art: &ArtOptions,
     ) -> Result<Image> {
         style.validate()?;
-        art.validate()?;
+        art.validate(style)?;
         let layer = prepare_picture(code, style, picture, art);
         let side = style.side_px(code.size());
         let mut img = Image::new(side, side, style.light);

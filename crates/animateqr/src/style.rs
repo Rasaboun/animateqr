@@ -26,6 +26,9 @@ impl Default for Style {
 
 /// Largest allowed `Style::module_px`.
 pub(crate) const MAX_MODULE_PX: u32 = 32;
+/// Smallest `Style::module_px` for art codes: below it, art codes fail the
+/// scan tests at every dot size (docs/tuning.md).
+pub(crate) const MIN_ART_MODULE_PX: u32 = 8;
 /// Largest allowed `Style::quiet_zone`.
 pub(crate) const MAX_QUIET_ZONE: u32 = 16;
 
@@ -93,13 +96,16 @@ impl Default for ArtOptions {
             contrast: 1.0,
             brightness: 1.0,
             color: ColorMode::Color,
-            dot_ratio: 0.45,
+            dot_ratio: 0.6,
         }
     }
 }
 
 impl ArtOptions {
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self, style: &Style) -> Result<()> {
+        if style.module_px < MIN_ART_MODULE_PX {
+            return Err(Error::InvalidOption("art codes need module_px >= 8"));
+        }
         if !(0.0..=4.0).contains(&self.contrast) {
             return Err(Error::InvalidOption("contrast must be 0.0..=4.0"));
         }
