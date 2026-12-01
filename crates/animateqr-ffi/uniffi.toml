@@ -1,0 +1,7 @@
+[bindings.swift]
+module_name = "Animateqr"
+ffi_module_name = "animateqrFFI"
+
+[bindings.kotlin]
+package_name = "io.github.rasaboun.animateqr"
+cdylib_name = "animateqr_ffi"

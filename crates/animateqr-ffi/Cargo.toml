@@ -1,6 +1,6 @@
 [package]
 name = "animateqr-ffi"
-description = "C API for animateqr (libanimateqr and animateqr.h), for iOS, Android and other native hosts."
+description = "Swift and Kotlin bindings for animateqr, generated with UniFFI."
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -11,10 +11,23 @@ authors.workspace = true
 
 [lib]
 name = "animateqr_ffi"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["staticlib", "cdylib", "lib"]
+
+# Runs UniFFI's generator at exactly the library's UniFFI version:
+# cargo run -p animateqr-ffi --features bindgen --bin uniffi-bindgen -- generate ...
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
 
 [dependencies]
 animateqr = { path = "../animateqr", version = "0.1.0" }
+# UniFFI is MPL-2.0: an owner-approved exception to the permissive-only rule
+# (docs/superpowers/specs/2026-12-01-animateqr-mobile-bindings-design.md).
+uniffi = "=0.33.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 animateqr = { path = "../animateqr", version = "0.1.0", features = ["parallel"] }
