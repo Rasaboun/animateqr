@@ -1,4 +1,4 @@
-//! The art-code drawing rules of spec 6.3, each checked against an oracle
+//! The art-code drawing rules of docs/design.md (Art codes), each checked against an oracle
 //! outside the drawing code: the plain render of the same code, the dot
 //! formula, the input picture itself, or the two reference decoders.
 mod common;
@@ -61,7 +61,7 @@ fn noise_for(code: &Code, s: &Style) -> Picture {
     })
 }
 
-/// Dot side and offset in pixels, from spec 6.3:
+/// Dot side and offset in pixels, from docs/design.md (Art codes):
 /// side = clamp(round(module_px * dot_ratio), 1, module_px),
 /// offset = (module_px - side) / 2.
 fn dot(px: u32, ratio: f32) -> (u32, u32) {

@@ -1,7 +1,7 @@
 # Benchmarks
 
-The four scenarios from spec §8. The native benches are in
-`crates/animateqr/benches/render.rs`. The wasm benches (Task 12) must use the same names and inputs.
+The four scenarios from [design.md](design.md) (Performance targets). The native benches are in
+`crates/animateqr/benches/render.rs`. The wasm benches must use the same names and inputs.
 
 ```sh
 cargo bench -p animateqr -- --quick                              # all four, single thread
@@ -10,7 +10,7 @@ cargo bench -p animateqr --features parallel -- --quick 'gif|push'  # GIF benche
 
 ## Pass marks and results
 
-The pass marks are the spec §8 proposal. The Mac is not a target device, so its column says
+The pass marks are the ones in [design.md](design.md). The Mac is not a target device, so its column says
 nothing about pass or fail. The other columns are filled in when those runs happen.
 
 | # | Bench | Target device | Pass mark | native (this Mac, Apple Silicon) | wasm/Node | phone browser | Lambda |

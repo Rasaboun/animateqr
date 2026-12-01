@@ -26,7 +26,7 @@ bindgen = ["uniffi/cli"]
 [dependencies]
 animateqr = { path = "../animateqr", version = "0.1.0" }
 # UniFFI is MPL-2.0: an owner-approved exception to the permissive-only rule
-# (docs/superpowers/specs/2026-12-01-animateqr-mobile-bindings-design.md).
+# (docs/design.md, Licences).
 uniffi = "=0.33.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

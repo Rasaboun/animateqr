@@ -1,14 +1,14 @@
 # animateqr-wasm benchmark results
 
-The four scenarios from spec section 8, with the same names as the native
-criterion benches (Task 11), run as WebAssembly through the public npm API.
+The four scenarios from docs/design.md (Performance targets), with the same names as the native
+criterion benches, run as WebAssembly through the public npm API.
 These numbers belong in the wasm/Node column of `docs/benchmarks.md`.
 
 Measured on 2026-12-01: Apple M3 Pro, macOS 26.6.2, release build from
 `scripts/build-npm.sh` (wasm-pack ran wasm-opt; its flags were not checked). Each figure
 is the median in milliseconds, after one warm-up run.
 
-| Scenario | wasm / Node 24.22 | wasm / Chromium 158 (desktop, Playwright) | phone browser | Pass mark (spec §8) |
+| Scenario | wasm / Node 24.22 | wasm / Chromium 158 (desktop, Playwright) | phone browser | Pass mark (docs/design.md) |
 |---|---:|---:|---:|---|
 | `art_1200` | 19.0 | 17.9 | not run | ≤ 50 ms on a mid-range phone |
 | `art_redraw` | 8.0 | 6.7 | not run | ≤ 8 ms on a mid-range phone |

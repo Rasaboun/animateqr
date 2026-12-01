@@ -1,7 +1,7 @@
 //! Every option and limit at its exact edge: the last allowed value works,
 //! the first refused value gives the documented error variant, and an
 //! `InvalidOption` message names the option (as `Error::InvalidOption`
-//! documents). Ranges come from the design spec (section 6), the doc
+//! documents). Ranges come from docs/design.md (Options and sizes), the doc
 //! comments of the public API, and ISO/IEC 18004 for QR capacities.
 use animateqr::*;
 use image::{ImageFormat, RgbaImage};
@@ -363,7 +363,7 @@ fn assert_too_large(what: &str, outcomes: Outcomes) {
 // By default a picture may be 4096 pixels wide or tall, and 4097 is refused with LimitExceeded.
 #[test]
 fn default_side_limit_is_4096() {
-    // README "Safety with untrusted input" and spec 6.7: 4096 x 4096.
+    // README "Safety with untrusted input" and docs/design.md (Limits and errors): 4096 x 4096.
     let l = Limits::default();
     assert_ok("4096 wide", intake(4096, 1, &l));
     assert_ok("4096 tall", intake(1, 4096, &l));
@@ -408,7 +408,7 @@ fn total_pixel_limit_is_inclusive() {
 fn check_limits_fit_the_largest_code() {
     // Version 40 is 17 + 4 * 40 = 177 modules (ISO/IEC 18004 5.3.1); the
     // largest margin is 16 modules a side and the largest module 32 px
-    // (spec 6.2): (177 + 2 * 16) * 32 = 6688.
+    // (docs/design.md, Options and sizes): (177 + 2 * 16) * 32 = 6688.
     let big = Code::encode("a", &opts(EcLevel::L, Some(40))).unwrap();
     let s = style(|s| {
         s.module_px = 32;
@@ -441,7 +441,7 @@ fn check_limits_fit_the_largest_code() {
 // A GIF may have 1000 frames by default: all 1000 are read, and a 1001st frame gives LimitExceeded and ends the reading.
 #[test]
 fn default_frame_limit_is_1000() {
-    assert_eq!(Limits::default().max_frames, 1000); // spec 6.7
+    assert_eq!(Limits::default().max_frames, 1000); // docs/design.md, Limits and errors
     let read = |n| -> Vec<_> {
         GifFrames::new(&gif_of(1, 1, n), &Limits::default())
             .unwrap()

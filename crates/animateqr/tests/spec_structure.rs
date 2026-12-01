@@ -250,7 +250,7 @@ fn styles() -> Vec<(&'static str, Style)> {
 fn check_image(img: &Image, c: &Code, style: &Style, what: &str) {
     let (px, qz, n) = (style.module_px, style.quiet_zone, c.size() as u32);
     let layout = Layout::new(c.version() as usize);
-    // image side: (modules + 2 x quiet zone) x module_px (design spec 6.3)
+    // image side: (modules + 2 x quiet zone) x module_px (docs/design.md, Options and sizes)
     let side = (n + 2 * qz) * px;
     assert_eq!((img.width(), img.height()), (side, side), "{what}: side");
     for my in 0..n + 2 * qz {

@@ -2,7 +2,7 @@
 //! `gif_from_gif` and the GIF input limits.
 //!
 //! Every expected value comes from outside the library: the QR standard
-//! (ISO/IEC 18004), the design (docs/superpowers/specs and plans), hand
+//! (ISO/IEC 18004), the design (docs/design.md), hand
 //! arithmetic written next to it, or an independent decoder (the `gif`
 //! crate read directly, the `image` crate's GIF decoder, rqrr and rxing).
 mod common;
@@ -128,7 +128,7 @@ fn writer_writes_one_full_size_frame_per_push() {
     let mut s = style();
     s.module_px = 10;
     s.quiet_zone = 5;
-    // design 6.3: side = (modules + 2 × quiet_zone) × module_px = (21 + 10) × 10
+    // docs/design.md (Options and sizes): side = (modules + 2 × quiet_zone) × module_px = (21 + 10) × 10
     let side = 310u16;
     let pictures = [
         solid(50, 20, [200, 30, 30, 255]),
@@ -148,7 +148,7 @@ fn writer_writes_one_full_size_frame_per_push() {
 // Frame delays become hundredths of a second, rounded half up, kept within 2..=65535.
 #[test]
 fn writer_delays_round_and_clamp() {
-    // design (plan task 9): cs = ((ms + 5) / 10) clamped to 2..=65535
+    // docs/design.md (Animated GIFs): cs = ((ms + 5) / 10) clamped to 2..=65535
     let table: [(u32, u16); 13] = [
         (0, 2),             // (0 + 5) / 10 = 0, clamped up to 2
         (1, 2),             // 6 / 10 = 0 -> 2
@@ -224,7 +224,7 @@ fn finder_is_dark(mx: u32, my: u32) -> bool {
 // The three finder patterns keep the exact QR colours in every frame, whatever the picture.
 #[test]
 fn writer_finder_patterns_keep_exact_qr_colours_in_every_frame() {
-    let (qz, mp) = (4, 8); // Style::default quiet zone and module size (design 6.2/6.3)
+    let (qz, mp) = (4, 8); // Style::default quiet zone and module size (docs/design.md, Options and sizes)
     let d = read_gif(&write_gif(
         &style(),
         &GifOptions::default(),

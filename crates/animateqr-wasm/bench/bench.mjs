@@ -1,4 +1,4 @@
-// The four benchmark scenarios of spec section 8, through the public npm API.
+// The four benchmark scenarios of docs/design.md (Performance targets), through the public npm API.
 // Node: `node crates/animateqr-wasm/bench/bench.mjs` (after scripts/build-npm.sh).
 // Browser: bench/index.html imports `run` from this file.
 // Unlike the native criterion benches, every scenario goes through the JS API,

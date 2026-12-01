@@ -1,4 +1,4 @@
-//! The four spec §8 scenarios. The wasm benches (Task 12) mirror these names
+//! The four scenarios of docs/design.md (Performance targets). The wasm benches mirror these names
 //! and inputs; docs/benchmarks.md records the parameters and the numbers.
 use animateqr::*;
 use criterion::{Criterion, criterion_group, criterion_main};

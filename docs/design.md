@@ -1,0 +1,241 @@
+# animateqr design
+
+What animateqr does, the rules it follows, and why. This records final decisions. Measurements
+behind some of them are in [`tuning.md`](tuning.md) and [`benchmarks.md`](benchmarks.md).
+
+## Purpose
+
+animateqr is an open-source QR code generator for other developers. They call it from a
+browser, a server, an iOS or Android app, or the command line. It produces QR codes that
+**scan, look good, and come out the same on every platform**.
+
+**Three kinds of code:**
+- **Basic:** dark and light modules.
+- **Art:** a picture blended into the code. The picture stays visible and the code still scans.
+- **Animated:** a GIF, or a stream of video frames, blended into the code frame by frame.
+
+**Sources:**
+- QR rules: ISO/IEC 18004.
+- The art idea: "Halftone QR Codes" (Chu et al., SIGGRAPH Asia 2013).
+
+**Out of scope:**
+- decoding video files: the host app decodes video and pushes frames;
+- content helpers (Wi-Fi, vCard);
+- AI models.
+
+**Must never happen:**
+- returning a code that does not scan without saying so;
+- crashing or exhausting memory on hostile input.
+
+## Packages
+
+| Package | For | Ships as |
+|---|---|---|
+| `animateqr` | Rust; the core every other package wraps | crates.io |
+| `animateqr-wasm` | browsers, workers, Node | npm `animateqr`. Every call returns a Promise |
+| `animateqr-ffi` | iOS and macOS (Swift), Android (Kotlin) | Swift package and Android AAR, attached to GitHub releases |
+| `animateqr-cli` | shell and scripts | `cargo install animateqr-cli` |
+
+**Platform and dependency rules:**
+- **Rust:** edition 2024, minimum version 1.88.
+- **Dependencies:** pure Rust only (no C libraries), so every target builds with plain Cargo.
+- **WebAssembly:** single-threaded.
+- **Native:** the `parallel` feature draws GIF frames on several threads.
+
+## Encoding
+
+- **Encoder:** `fast_qr`, behind the library's own types. `EcLevel` (L, M, Q, H) and the
+  version (1 to 40, or automatic) never expose the encoder crate, so swapping it is not a
+  breaking change.
+- **Each module has a role:**
+  - *function*: finder squares and their separators, timing lines, alignment squares, format
+    and version information, the dark module;
+  - *data*: everything else.
+
+  Rule: every module that is not data is function. The version and the roles always come from
+  the code actually generated, never from the requested options.
+- **Text:** byte, numeric or alphanumeric mode, whichever is densest for the whole text. There
+  is no mixed-mode segmentation and no ECI header; text is UTF-8.
+
+## Options and sizes
+
+- **`module_px`:** 4 to 32 pixels per module, default 8. Art codes need at least 8.
+- **Quiet zone:** 4 to 16 modules, default 4.
+- **Output side:** `(modules + 2 × quiet_zone) × module_px` pixels. The largest code, version 40
+  at 32 px with a 16-module margin, is 6688 px.
+- **Colours:** RGBA, default black on white.
+  - The light colour may be transparent.
+  - The dark colour must not be fully transparent.
+  - The light colour must be at least **20% brighter** than the dark one, measured as BT.601
+    luma after compositing over white. 20% is the lowest passing contrast grade in
+    ISO/IEC 15415.
+- **Every option has its own default.** Leaving it out uses the library default. That is the
+  single source of truth for every package.
+
+## Art codes
+
+1. **Fit the picture to the code area:**
+   - `Contain` (default): the whole picture, padded with the light colour;
+   - `Cover`: fills the area, cropped at the centre.
+2. **Adjust it:** contrast and brightness, each 0 to 4, where 1 leaves it unchanged.
+3. **Colour mode:**
+   - `Color` keeps the picture's colours;
+   - `Mono` turns it into the code's two colours, split at mid-brightness (128). Transparent
+     areas and padding count as white, so they stay light.
+4. **Draw each module:**
+   - *function* modules are solid in the QR colour;
+   - *data* modules get a centred **dot** in the true QR colour, and the rest of the module
+     shows the picture.
+   - The dot side is `round(module_px × dot_ratio)`, clamped to 1..=`module_px`, offset by
+     `(module_px − side) / 2`. `dot_ratio` is 0.2 to 1.0, default 0.6; smaller dots failed the
+     scan tests (see [`tuning.md`](tuning.md)).
+5. **The quiet zone** stays plain light colour.
+
+**Transparency:**
+- Picture pixels are laid over the light colour with Porter-Duff "over".
+- With a see-through light colour, transparent picture areas stay see-through.
+
+## Picture preparation
+
+This is integer and fixed-point maths only, so results are identical on every platform.
+- **Resize:** each axis separately.
+  - **Shrinking** averages whole source pixels: output *i* covers source
+    `[i·s/d, max(i·s/d + 1, (i+1)·s/d))`, and the mean is rounded half up.
+  - **Growing** is bilinear, with 8-bit weights.
+- **Adjust:** `c = round(contrast × 256)` and `b = round(brightness × 256)`. Per channel,
+  `v = ((v − 128) · c >> 8) + 128`, then `v = v · b >> 8`, each clamped to 0..=255.
+- **Brightness (luma):** BT.601 weights in integer maths.
+
+## Output formats
+
+| Format | Notes |
+|---|---|
+| PNG | lossless |
+| JPEG | quality 1 to 100 (90 by default in npm and the CLI); no transparency, so it is laid over white |
+| SVG | basic: one path of dark modules. Art: function modules and dots as shapes, with the picture layer embedded once as a PNG |
+| GIF | animated; loops forever by default, or a set number of times |
+
+## Animated GIFs
+
+- **Input:** a GIF is decoded by the library, following each frame's disposal rule. Pushed
+  frames are RGBA with a width, a height and a delay.
+- **Memory:** frames are never all held at once, so memory is the same for 10 frames or 10,000.
+- **Palette:** each output frame has its own palette of up to 256 colours, from NeuQuant.
+  - Slots 254 and 255 hold the exact dark and light colours, so QR dots never shift colour.
+  - Mono frames use a 2-colour palette.
+  - There is no dithering.
+- **Delays:** milliseconds become hundredths of a second, `(ms + 5) / 10`, clamped to
+  2..=65535. Browsers show delays under 2 as 10.
+
+## Scan check
+
+`check(image, expected_text)` decodes a finished image with `rqrr` and reports `passed`,
+`decoded_text` and `low_contrast`.
+- **Soft edges:** it retries on a copy split at mid-grey, for codes with soft edges.
+- **A code counts as unreadable (`low_contrast`)** when, within the code itself and ignoring the
+  darkest and lightest 2% of its pixels:
+  - its dark and light differ by less than **20%**, because cameras miss faint codes; or
+  - its light is less than **2.5 times** as bright as its dark, because ZXing-based readers
+    miss those.
+- **Reading:** decoding uses `Limits::for_check()`, so the library's own largest codes can be
+  read.
+- **The CLI** checks every code it writes. When the check fails, it still writes the file,
+  explains why, and exits with code 2.
+
+## Limits and errors
+
+**Defaults:** pictures and frames up to 4096 × 4096 pixels, at most 1000 frames, and at most
+2 × 10⁹ input pixels in total.
+- Each GIF frame counts its own size plus the whole screen.
+- Every limit is checked from the file header, before any large allocation.
+
+**Errors:** one error type with a case per cause:
+- invalid option, naming the option;
+- text too long;
+- input too large;
+- unreadable image;
+- encoding failed.
+
+**Safety:** the core has no `unsafe` code and does not panic on user input.
+
+## Same output everywhere
+
+- **The promise:** with the same library version and the same input pixels, PNG, JPEG, GIF and
+  SVG output is byte-identical on every platform. That covers native Rust, WebAssembly, Swift
+  and Kotlin.
+- **How it is checked:** [`tests/cross_platform_hashes.txt`](../tests/cross_platform_hashes.txt)
+  pins the output of 25 cases. Every platform's tests check against it.
+- **Not promised:** identical decoding of input JPEGs across processors, or identical output
+  across releases. A release that changes output says so.
+
+## Swift and Kotlin
+
+- **Generated by UniFFI:** UniFFI generates all the Swift and Kotlin code from plain Rust
+  functions. No boundary code is written by hand.
+- **API:** the same shape as the npm package:
+  - `generate`, `generateSvg`, `generateGif` and `check`;
+  - a `GifWriter` with `pushFrame` and `finish`;
+  - every option optional.
+- **Errors:** one per case, each carrying the core's message.
+- **Calls are synchronous,** so apps call them off the main thread.
+- **Swift:**
+  - module `Animateqr`, an XCFramework for iOS device, iOS simulator and macOS;
+  - minimums: iOS 15 and macOS 12.
+- **Kotlin:**
+  - package `io.github.rasaboun.animateqr`, minimum Android API 24;
+  - an AAR with native libraries for arm64-v8a, armeabi-v7a and x86_64, each aligned for
+    16 KB pages;
+  - it reaches native code through JNA, which apps add as a dependency;
+  - the AAR carries R8 keep rules, so release builds that shrink code keep what JNA looks up
+    by name.
+
+## Licences
+
+- **animateqr:** `MIT OR Apache-2.0`.
+- **Dependencies:** permissive licences only (MIT, Apache-2.0, BSD, ISC, Zlib), so no GPL, LGPL
+  or AGPL code.
+- **The one exception is UniFFI (MPL-2.0),** for the generated bindings.
+- **JNA** is used under its Apache-2.0 option.
+- **Notices:** `bindings/THIRD-PARTY-NOTICES` ships in the Swift and Android packages.
+
+## Testing
+
+Every test compares against something outside the code under test:
+- the QR standard's tables;
+- two independent readers (`rqrr`, `rxing`), on each output and on half-size, JPEG-70 and
+  blurred copies;
+- separate GIF readers;
+- exact maths written in the tests;
+- the shared hash file.
+
+Golden files only detect change. Mutation testing (`cargo mutants`) checks that the tests catch
+planted bugs.
+
+## Performance targets
+
+The benchmark scenarios (results in [`benchmarks.md`](benchmarks.md)):
+
+| # | Scenario | Pass mark |
+|---|---|---|
+| 1 | Art code from a 1200 px photo, drawing only | ≤ 50 ms on a mid-range phone browser |
+| 2 | Redraw with the picture already fitted (one live-preview update) | ≤ 8 ms, half a 60 fps frame |
+| 3 | GIF from a 100-frame 480 px GIF | ≤ 5 s on a phone, ≤ 2 s on one server vCPU |
+| 4 | 300 pushed 1280 × 720 frames | none yet |
+
+The CPU path is the reference. A GPU path is added only for a step that misses its pass mark
+after CPU optimisation, it must pass the same scan tests, and it must stay within ±1 per colour
+channel of the CPU.
+
+## Releases and CI
+
+- **Versions:** 0.x until a full API review; `0.1.0` is the first release.
+- **Repository:** private until `0.1.0`.
+- **Releases:** pushing a version tag runs the release workflow. It tests and builds
+  everything, then publishes to crates.io, then npm, then the GitHub release with the Swift
+  package and the AAR.
+- **CI:** runs on pull requests and pushes to `main`. Because minutes are paid:
+  - every job has a time limit;
+  - builds are cached;
+  - a newer pull-request push cancels the older run;
+  - docs-only changes skip CI;
+  - macOS Rust tests run on `main` only.

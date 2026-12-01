@@ -427,7 +427,7 @@ mod reference_tests {
 
     }
 
-    // Shrinking averages whole source pixels, as the plan specifies: output i
+    // Shrinking averages whole source pixels, as docs/design.md (Picture preparation) specifies: output i
     // covers source [i*s/d, max(i*s/d + 1, (i+1)*s/d)), mean rounded half up.
     // (Not an exact area average: 5 -> 3 px of [255,0,0,0,0] gives 255, not 153.)
     #[test]
@@ -455,7 +455,7 @@ mod reference_tests {
             .collect()
     }
 
-    /// The design's adjustment in f64 (spec 6.3 and `adjust`'s doc): contrast
+    /// The design's adjustment in f64 (docs/design.md, Picture preparation): contrast
     /// stretches each colour channel around mid-grey 128, then brightness
     /// multiplies it; each step clamps to 0..=255. 1.0 leaves a value alone.
     fn ref_adjust(v: u8, contrast: f64, brightness: f64) -> f64 {
@@ -513,7 +513,7 @@ mod reference_tests {
         }
     }
 
-    // Any contrast then any brightness stays within the error of the plan's
+    // Any contrast then any brightness stays within the error of the design's
     // 8-bit fixed point (c = round(contrast*256), b = round(brightness*256)):
     // the contrast step is off by at most 1.25 levels, brightness multiplies
     // that, and its own step adds at most 1.5.
