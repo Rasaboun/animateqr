@@ -49,13 +49,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
-      - run: crates/animateqr-ffi/scripts/build-ios.sh
-      - run: cd dist && zip -qr Animateqr.xcframework.zip Animateqr.xcframework
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,x86_64-apple-darwin
+      - run: crates/animateqr-ffi/scripts/build-apple.sh --zip
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: dist/Animateqr.xcframework.zip
+          path: dist/Animateqr-swift.zip
 
   android:
     needs: version
@@ -65,6 +64,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
       - uses: nttld/setup-ndk@v1
         id: ndk
         with:
@@ -73,11 +76,10 @@ jobs:
       - run: crates/animateqr-ffi/scripts/build-android.sh
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
-      - run: cd dist/android && zip -qr ../animateqr-android-jniLibs.zip jniLibs
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: dist/animateqr-android-jniLibs.zip
+          path: dist/animateqr.aar
 
   crates:
     needs: [verify, ios, android]
@@ -120,6 +122,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/ios/Animateqr.xcframework.zip
-            artifacts/android/animateqr-android-jniLibs.zip
-            crates/animateqr-ffi/include/animateqr.h
+            artifacts/ios/Animateqr-swift.zip
+            artifacts/android/animateqr.aar
+            bindings/THIRD-PARTY-NOTICES

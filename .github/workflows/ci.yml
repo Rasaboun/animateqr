@@ -57,6 +57,63 @@ jobs:
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: cargo ndk -t arm64-v8a build -p animateqr-ffi
 
+  # The generated Swift bindings: tests on macOS, then on an iOS simulator.
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,x86_64-apple-darwin
+      - run: crates/animateqr-ffi/scripts/build-apple.sh
+      - run: crates/animateqr-ffi/scripts/test-apple.sh
+
+  # The generated Kotlin bindings on the JVM, against a Linux host build.
+  kotlin-jvm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: crates/animateqr-ffi/scripts/gen-kotlin.sh
+      - run: ./gradlew --no-daemon testDebugUnitTest
+        working-directory: bindings/android
+
+  # The AAR's x86_64 .so and the Kotlin tests on an Android emulator.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: crates/animateqr-ffi/scripts/build-android.sh --abi x86_64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          working-directory: bindings/android
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+
   wasm:
     runs-on: ubuntu-latest
     steps:
