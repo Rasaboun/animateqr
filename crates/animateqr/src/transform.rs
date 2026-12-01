@@ -3,43 +3,139 @@
 use crate::image::{Image, Rgba, luma};
 use crate::style::Fit;
 
-/// Lays `img` over `background` (Porter-Duff "over"). On an opaque
-/// background every pixel becomes opaque; a see-through one stays see-through
-/// where the picture is.
+/// Lays pixel `p` over `background` (Porter-Duff "over"). An opaque pixel
+/// comes back unchanged; where both are fully transparent, the background.
+pub(crate) fn over(p: Rgba, background: Rgba) -> Rgba {
+    let (a, ba) = (p[3] as u32, background[3] as u32);
+    // 255 x the resulting alpha
+    let d = a * 255 + ba * (255 - a);
+    if d == 0 {
+        return background;
+    }
+    // rounding d * 127 / 255 keeps the opaque case (d = 255 * 255)
+    // exactly (v * a + bg * (255 - a) + 127) / 255
+    let c = |i: usize| {
+        ((p[i] as u32 * a * 255 + background[i] as u32 * ba * (255 - a) + d * 127 / 255) / d) as u8
+    };
+    [c(0), c(1), c(2), ((d + 127) / 255) as u8]
+}
+
+/// Lays every pixel of `img` over `background`.
+#[cfg(test)]
 pub(crate) fn composite_over(img: &mut Image, background: Rgba) {
-    let ba = background[3] as u32;
     for y in 0..img.height() {
         for x in 0..img.width() {
-            let p = img.pixel(x, y);
-            let a = p[3] as u32;
-            // 255 x the resulting alpha
-            let d = a * 255 + ba * (255 - a);
-            if d == 0 {
-                img.set_pixel(x, y, background);
-                continue;
-            }
-            // rounding d * 127 / 255 keeps the opaque case (d = 255 * 255)
-            // exactly (v * a + bg * (255 - a) + 127) / 255
-            let c = |i: usize| {
-                ((p[i] as u32 * a * 255 + background[i] as u32 * ba * (255 - a) + d * 127 / 255)
-                    / d) as u8
-            };
-            img.set_pixel(x, y, [c(0), c(1), c(2), ((d + 127) / 255) as u8]);
+            img.set_pixel(x, y, over(img.pixel(x, y), background));
         }
     }
 }
 
-/// Resizes with a box average on shrinking axes and bilinear on growing ones.
+/// What the resize loops read pixels from.
+pub(crate) trait Pixels {
+    fn width(&self) -> u32;
+    fn height(&self) -> u32;
+    fn pixel(&self, x: u32, y: u32) -> Rgba;
+}
+
+impl Pixels for Image {
+    fn width(&self) -> u32 {
+        Image::width(self)
+    }
+    fn height(&self) -> u32 {
+        Image::height(self)
+    }
+    fn pixel(&self, x: u32, y: u32) -> Rgba {
+        Image::pixel(self, x, y)
+    }
+}
+
+/// A picture as the resize reads it: a window of `img` (the centred square
+/// for `Fit::Cover`), each pixel laid over `background` as it is read, so the
+/// picture is never copied at full size. A fully opaque window skips the
+/// blend, which would change nothing.
+pub(crate) struct Source<'a> {
+    img: &'a Image,
+    x0: u32,
+    y0: u32,
+    width: u32,
+    height: u32,
+    background: Rgba,
+    opaque: bool,
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn new(
+        img: &'a Image,
+        x0: u32,
+        y0: u32,
+        width: u32,
+        height: u32,
+        background: Rgba,
+    ) -> Self {
+        let stride = img.width() as usize * 4;
+        let opaque = (y0..y0 + height).all(|y| {
+            let row = y as usize * stride + x0 as usize * 4;
+            img.pixels()[row..row + width as usize * 4]
+                .chunks_exact(4)
+                .all(|p| p[3] == 255)
+        });
+        Source {
+            img,
+            x0,
+            y0,
+            width,
+            height,
+            background,
+            opaque,
+        }
+    }
+}
+
+impl Pixels for Source<'_> {
+    fn width(&self) -> u32 {
+        self.width
+    }
+    fn height(&self) -> u32 {
+        self.height
+    }
+    fn pixel(&self, x: u32, y: u32) -> Rgba {
+        let p = self.img.pixel(self.x0 + x, self.y0 + y);
+        if self.opaque {
+            p
+        } else {
+            over(p, self.background)
+        }
+    }
+}
+
+/// Every pixel of `src` as an image of its own.
+fn to_image<S: Pixels>(src: &S) -> Image {
+    let mut out = Image::new(src.width(), src.height(), [0; 4]);
+    for y in 0..src.height() {
+        for x in 0..src.width() {
+            out.set_pixel(x, y, src.pixel(x, y));
+        }
+    }
+    out
+}
+
+/// Resizes `src` to `width` × `height`.
+#[cfg(test)]
 pub(crate) fn resize(src: &Image, width: u32, height: u32) -> Image {
+    resize_from(src, width, height)
+}
+
+/// Resizes with a box average on shrinking axes and bilinear on growing ones.
+pub(crate) fn resize_from<S: Pixels>(src: &S, width: u32, height: u32) -> Image {
     if (src.width(), src.height()) == (width, height) {
-        return src.clone();
+        return to_image(src);
     }
     let horizontal = resample(src, width, true);
     resample(&horizontal, height, false)
 }
 
 /// One-axis resample of `src` to `len` pixels along x (`along_x`) or y.
-fn resample(src: &Image, len: u32, along_x: bool) -> Image {
+fn resample<S: Pixels>(src: &S, len: u32, along_x: bool) -> Image {
     let (s, other) = if along_x {
         (src.width(), src.height())
     } else {
@@ -89,10 +185,33 @@ fn resample(src: &Image, len: u32, along_x: bool) -> Image {
     out
 }
 
-/// Fits `src` into a `side` × `side` square.
-pub(crate) fn fit(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
+/// The centred square of a `width` × `height` picture: `(x0, y0, side)`.
+pub(crate) fn centred_square(width: u32, height: u32) -> (u32, u32, u32) {
+    let n = width.min(height);
+    ((width - n) / 2, (height - n) / 2, n)
+}
+
+/// The centred square copied out raw: what `Fit::Cover` reads in place.
+#[cfg(test)]
+pub(crate) fn cover_crop(src: &Image) -> Image {
+    let (x0, y0, n) = centred_square(src.width(), src.height());
+    let mut out = Image::new(n, n, [0; 4]);
+    for y in 0..n {
+        for x in 0..n {
+            out.set_pixel(x, y, src.pixel(x0 + x, y0 + y));
+        }
+    }
+    out
+}
+
+/// Fits `src`, laid over `background`, into a `side` × `side` square: the
+/// same result as compositing a full copy and then fitting it, without the
+/// copy. Cover reads the centred square in place; Contain pads with
+/// `background`.
+pub(crate) fn fit_over(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
     if fit == Fit::Cover {
-        return resize(&cover_crop(src), side, side);
+        let (x0, y0, n) = centred_square(src.width(), src.height());
+        return resize_from(&Source::new(src, x0, y0, n, n, background), side, side);
     }
     let (w, h) = (src.width() as u64, src.height() as u64);
     let side64 = side as u64;
@@ -102,26 +221,13 @@ pub(crate) fn fit(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
     } else {
         (scaled(w, h), side64)
     };
-    let resized = resize(src, nw as u32, nh as u32);
+    let whole = Source::new(src, 0, 0, src.width(), src.height(), background);
+    let resized = resize_from(&whole, nw as u32, nh as u32);
     let mut out = Image::new(side, side, background);
     let (ox, oy) = ((side64 - nw) / 2, (side64 - nh) / 2);
     for y in 0..nh as u32 {
         for x in 0..nw as u32 {
             out.set_pixel(ox as u32 + x, oy as u32 + y, resized.pixel(x, y));
-        }
-    }
-    out
-}
-
-/// The centred square of `src`. Cropping before resizing keeps every
-/// intermediate image no larger than the source or the output.
-pub(crate) fn cover_crop(src: &Image) -> Image {
-    let n = src.width().min(src.height());
-    let (ox, oy) = ((src.width() - n) / 2, (src.height() - n) / 2);
-    let mut out = Image::new(n, n, [0; 4]);
-    for y in 0..n {
-        for x in 0..n {
-            out.set_pixel(x, y, src.pixel(ox + x, oy + y));
         }
     }
     out
@@ -160,10 +266,212 @@ pub(crate) fn to_mono(img: &mut Image, dark: Rgba, light: Rgba) {
     }
 }
 
+/// Today's (pre-step-A) picture functions, frozen unchanged: the oracle the
+/// faster code must match byte for byte.
+#[cfg(test)]
+pub(crate) mod reference {
+    use crate::image::{Image, Rgba};
+    use crate::style::Fit;
+
+    /// Lays `img` over `background` (Porter-Duff "over"). On an opaque
+    /// background every pixel becomes opaque; a see-through one stays see-through
+    /// where the picture is.
+    pub(crate) fn composite_over(img: &mut Image, background: Rgba) {
+        let ba = background[3] as u32;
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                let p = img.pixel(x, y);
+                let a = p[3] as u32;
+                // 255 x the resulting alpha
+                let d = a * 255 + ba * (255 - a);
+                if d == 0 {
+                    img.set_pixel(x, y, background);
+                    continue;
+                }
+                // rounding d * 127 / 255 keeps the opaque case (d = 255 * 255)
+                // exactly (v * a + bg * (255 - a) + 127) / 255
+                let c = |i: usize| {
+                    ((p[i] as u32 * a * 255
+                        + background[i] as u32 * ba * (255 - a)
+                        + d * 127 / 255)
+                        / d) as u8
+                };
+                img.set_pixel(x, y, [c(0), c(1), c(2), ((d + 127) / 255) as u8]);
+            }
+        }
+    }
+
+    /// Resizes with a box average on shrinking axes and bilinear on growing ones.
+    pub(crate) fn resize(src: &Image, width: u32, height: u32) -> Image {
+        if (src.width(), src.height()) == (width, height) {
+            return src.clone();
+        }
+        let horizontal = resample(src, width, true);
+        resample(&horizontal, height, false)
+    }
+
+    /// One-axis resample of `src` to `len` pixels along x (`along_x`) or y.
+    fn resample(src: &Image, len: u32, along_x: bool) -> Image {
+        let (s, other) = if along_x {
+            (src.width(), src.height())
+        } else {
+            (src.height(), src.width())
+        };
+        let (w, h) = if along_x { (len, other) } else { (other, len) };
+        let mut out = Image::new(w, h, [0; 4]);
+        let get = |i: u32, o: u32| {
+            if along_x {
+                src.pixel(i, o)
+            } else {
+                src.pixel(o, i)
+            }
+        };
+        for o in 0..other {
+            for i in 0..len {
+                let px = if len < s {
+                    // box: destination i covers source [a, b)
+                    let a = (i as u64 * s as u64 / len as u64) as u32;
+                    let b = (((i as u64 + 1) * s as u64 / len as u64) as u32).max(a + 1);
+                    let n = b - a;
+                    let mut sum = [0u32; 4];
+                    for j in a..b {
+                        let p = get(j, o);
+                        for c in 0..4 {
+                            sum[c] += p[c] as u32;
+                        }
+                    }
+                    sum.map(|v| ((v + n / 2) / n) as u8)
+                } else {
+                    // bilinear, source position (i + 0.5) * s / len - 0.5 in 1/256 units
+                    let pos = ((2 * i as i64 + 1) * s as i64 * 256) / (2 * len as i64) - 128;
+                    let pos = pos.clamp(0, (s as i64 - 1) * 256);
+                    let (j, wgt) = ((pos >> 8) as u32, (pos & 255) as u32);
+                    let (a, b) = (get(j, o), get((j + 1).min(s - 1), o));
+                    std::array::from_fn(|c| {
+                        ((a[c] as u32 * (256 - wgt) + b[c] as u32 * wgt + 128) >> 8) as u8
+                    })
+                };
+                if along_x {
+                    out.set_pixel(i, o, px)
+                } else {
+                    out.set_pixel(o, i, px)
+                }
+            }
+        }
+        out
+    }
+
+    /// Fits `src` into a `side` × `side` square.
+    pub(crate) fn fit(src: &Image, side: u32, fit: Fit, background: Rgba) -> Image {
+        if fit == Fit::Cover {
+            return resize(&cover_crop(src), side, side);
+        }
+        let (w, h) = (src.width() as u64, src.height() as u64);
+        let side64 = side as u64;
+        let scaled = |other: u64, by: u64| ((other * side64 + by / 2) / by).max(1);
+        let (nw, nh) = if w >= h {
+            (side64, scaled(h, w))
+        } else {
+            (scaled(w, h), side64)
+        };
+        let resized = resize(src, nw as u32, nh as u32);
+        let mut out = Image::new(side, side, background);
+        let (ox, oy) = ((side64 - nw) / 2, (side64 - nh) / 2);
+        for y in 0..nh as u32 {
+            for x in 0..nw as u32 {
+                out.set_pixel(ox as u32 + x, oy as u32 + y, resized.pixel(x, y));
+            }
+        }
+        out
+    }
+
+    /// The centred square of `src`. Cropping before resizing keeps every
+    /// intermediate image no larger than the source or the output.
+    pub(crate) fn cover_crop(src: &Image) -> Image {
+        let n = src.width().min(src.height());
+        let (ox, oy) = ((src.width() - n) / 2, (src.height() - n) / 2);
+        let mut out = Image::new(n, n, [0; 4]);
+        for y in 0..n {
+            for x in 0..n {
+                out.set_pixel(x, y, src.pixel(ox + x, oy + y));
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Image, style::Fit};
+
+    /// A `w` x `h` picture of pseudo-random colours; `alpha` picks each alpha.
+    fn picture(w: u32, h: u32, alpha: impl Fn(u32) -> u8) -> crate::Picture {
+        let mut s = 0x2545_f491u32;
+        let px = (0..w * h)
+            .flat_map(|i| {
+                s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                [(s >> 24) as u8, (s >> 16) as u8, (i % 251) as u8, alpha(i)]
+            })
+            .collect();
+        crate::Picture::from_rgba(w, h, px, &crate::Limits::default()).unwrap()
+    }
+
+    // The art pipeline (blend, fit, adjust, mono) gives exactly the bytes of the pre-step-A pipeline.
+    #[test]
+    fn render_art_matches_reference_pipeline() {
+        use crate::render::prepare_picture;
+        use crate::style::{ArtOptions, ColorMode};
+        use crate::{Code, EncodeOptions, Style};
+        // version 3: a 29-module code area, 232 px at the default 8 px
+        let code =
+            Code::encode("https://example.com/animateqr", &EncodeOptions::default()).unwrap();
+        let reference_prepare = |style: &Style, picture: &crate::Picture, art: &ArtOptions| {
+            let bg = match art.color {
+                ColorMode::Color => style.light,
+                ColorMode::Mono => [255; 4],
+            };
+            let mut src = picture.as_image().clone();
+            reference::composite_over(&mut src, bg);
+            let mut layer = reference::fit(&src, code.size() as u32 * style.module_px, art.fit, bg);
+            adjust(&mut layer, art.contrast, art.brightness);
+            if art.color == ColorMode::Mono {
+                to_mono(&mut layer, style.dark, style.light);
+            }
+            layer
+        };
+        let pictures = [
+            ("1200 opaque", picture(1200, 1200, |_| 255)),
+            (
+                "40x30 translucent",
+                picture(40, 30, |i| [0, 1, 128, 254, 255][i as usize % 5]),
+            ),
+            (
+                "232 exact",
+                picture(232, 232, |i| if i % 7 == 0 { 90 } else { 255 }),
+            ),
+        ];
+        let variants: [(&str, fn(&mut Style, &mut ArtOptions)); 5] = [
+            ("default", |_, _| {}),
+            ("cover", |_, a| a.fit = Fit::Cover),
+            ("mono", |_, a| a.color = ColorMode::Mono),
+            ("contrast 1.8, brightness 0.6", |_, a| {
+                (a.contrast, a.brightness) = (1.8, 0.6)
+            }),
+            ("see-through light", |s, _| s.light = [255, 255, 255, 0]),
+        ];
+        for (pname, pic) in &pictures {
+            for (vname, set) in variants {
+                let (mut style, mut art) = (Style::default(), ArtOptions::default());
+                set(&mut style, &mut art);
+                assert!(
+                    prepare_picture(&code, &style, pic, &art)
+                        == reference_prepare(&style, pic, &art),
+                    "{pname}, {vname}"
+                );
+            }
+        }
+    }
 
     fn gray(w: u32, h: u32, v: &[u8]) -> Image {
         Image::from_rgba(w, h, v.iter().flat_map(|&g| [g, g, g, 255]).collect()).unwrap()
@@ -196,7 +504,7 @@ mod tests {
 
     #[test]
     fn contain_pads_and_centres() {
-        let f = fit(&gray(4, 2, &[0; 8]), 4, Fit::Contain, [255; 4]);
+        let f = fit_over(&gray(4, 2, &[0; 8]), 4, Fit::Contain, [255; 4]);
         assert_eq!(f.pixel(0, 0)[0], 255);
         assert_eq!(f.pixel(0, 1)[0], 0);
         assert_eq!(f.pixel(0, 2)[0], 0);
@@ -205,7 +513,7 @@ mod tests {
 
     #[test]
     fn cover_crops_centre() {
-        let f = fit(
+        let f = fit_over(
             &gray(4, 2, &[10, 20, 30, 40, 10, 20, 30, 40]),
             2,
             Fit::Cover,
@@ -228,7 +536,7 @@ mod tests {
     #[test]
     fn tiny_and_extreme_aspect_never_zero() {
         for (w, h) in [(1, 1), (1, 4000), (4000, 1)] {
-            let f = fit(
+            let f = fit_over(
                 &gray(w, h, &vec![9; (w * h) as usize]),
                 64,
                 Fit::Contain,
@@ -284,6 +592,41 @@ mod reference_tests {
             rng_seed: RngSeed::Fixed(0x00a7_0e9e),
             failure_persistence: None,
             ..Config::default()
+        }
+    }
+
+    /// A `w` x `h` picture with random colours and alphas drawn from
+    /// {0, 1, 128, 254, 255}, or fully opaque when `opaque`.
+    fn translucent(w: u32, h: u32, opaque: bool) -> impl Strategy<Value = Image> {
+        let alpha = prop::sample::select(vec![0u8, 1, 128, 254, 255]);
+        proptest::collection::vec((any::<[u8; 3]>(), alpha), (w * h) as usize).prop_map(move |px| {
+            let bytes = px
+                .into_iter()
+                .flat_map(|(c, a)| [c[0], c[1], c[2], if opaque { 255 } else { a }])
+                .collect();
+            Image::from_rgba(w, h, bytes).unwrap()
+        })
+    }
+
+    proptest! {
+        #![proptest_config(config(256))]
+
+        // Blending while resizing gives exactly the bytes of compositing a full copy and then fitting it.
+        #[test]
+        fn fit_over_matches_composite_then_fit(
+            (src, side, fit, bg) in (1..=64u32, 1..=64u32, any::<bool>()).prop_flat_map(|(w, h, opaque)| (
+                translucent(w, h, opaque),
+                prop::sample::select(vec![1u32, 7, 29, 64, 80]),
+                prop::sample::select(vec![Fit::Contain, Fit::Cover]),
+                prop::sample::select(vec![[255u8; 4], [10, 200, 77, 255], [255, 255, 255, 0]]),
+            ))
+        ) {
+            let mut composited = src.clone();
+            reference::composite_over(&mut composited, bg);
+            prop_assert!(
+                fit_over(&src, side, fit, bg) == reference::fit(&composited, side, fit, bg),
+                "{}x{} side {side} {fit:?} over {bg:?}", src.width(), src.height()
+            );
         }
     }
 

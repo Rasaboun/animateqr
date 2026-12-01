@@ -1,6 +1,6 @@
 use crate::image::{Image, Rgba};
 use crate::style::{ArtOptions, ColorMode};
-use crate::transform::{adjust, composite_over, fit, to_mono};
+use crate::transform::{adjust, fit_over, to_mono};
 use crate::{Code, ModuleRole, Picture, Result, Style};
 
 /// Draws codes. CPU only for now; later versions may pick a GPU when one
@@ -93,10 +93,9 @@ pub(crate) fn prepare_picture(
         ColorMode::Color => style.light,
         ColorMode::Mono => [255; 4],
     };
-    let mut src = picture.as_image().clone();
-    composite_over(&mut src, background);
-    let mut layer = fit(
-        &src,
+    // blended while resizing: the picture is never copied at full size
+    let mut layer = fit_over(
+        picture.as_image(),
         code.size() as u32 * style.module_px,
         art.fit,
         background,
