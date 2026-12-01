@@ -1,0 +1,308 @@
+//! `animateqr`: write basic, art and animated QR codes, then check they scan.
+use animateqr::{
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Error, Fit, GifFrames, GifOptions, Limits,
+    Picture, Renderer, Rgba, ScanReport, Style, check, gif_from_gif, jpeg, png, svg, svg_art,
+};
+use clap::{Args, Parser, Subcommand};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// QR codes that scan: basic, art (a picture blended in) and animated.
+/// Every written code is checked: exit 2 means the file was written but does not scan.
+#[derive(Parser)]
+#[command(name = "animateqr", version)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// A plain QR code (.png, .jpg, .jpeg or .svg).
+    Basic(Common),
+    /// A QR code with a picture blended in (.png, .jpg, .jpeg or .svg).
+    Art {
+        #[command(flatten)]
+        common: Common,
+        /// Picture to blend in (PNG, JPEG, GIF or WebP).
+        #[arg(long)]
+        picture: PathBuf,
+        #[command(flatten)]
+        art: ArtArgs,
+    },
+    /// An animated art QR code made from every frame of a GIF (.gif).
+    Video {
+        #[command(flatten)]
+        common: Common,
+        /// Animated GIF whose frames are blended in.
+        #[arg(long)]
+        gif: PathBuf,
+        #[command(flatten)]
+        art: ArtArgs,
+    },
+    /// Checks that an image (every frame of a GIF) scans as TEXT.
+    Check {
+        /// PNG, JPEG, GIF or WebP file.
+        image: PathBuf,
+        /// Text the code must read as.
+        text: String,
+    },
+}
+
+#[derive(Args)]
+struct Common {
+    /// Text to encode.
+    text: String,
+    /// Output file; its extension picks the format.
+    #[arg(short, long)]
+    output: PathBuf,
+    /// Error-correction level: L, M, Q or H.
+    #[arg(long, value_parser = parse_ec)]
+    ec: Option<EcLevel>,
+    /// QR version 1-40 (default: the smallest that fits).
+    #[arg(long)]
+    qr_version: Option<u8>,
+    /// Pixels per module, 4-32.
+    #[arg(long)]
+    module_px: Option<u32>,
+    /// Margin in modules, 4-16.
+    #[arg(long)]
+    quiet_zone: Option<u32>,
+    /// Dark colour, RRGGBB or RRGGBBAA.
+    #[arg(long, value_parser = parse_color)]
+    dark: Option<Rgba>,
+    /// Light colour, RRGGBB or RRGGBBAA.
+    #[arg(long, value_parser = parse_color)]
+    light: Option<Rgba>,
+    /// JPEG quality, 1-100.
+    #[arg(long, default_value_t = 90)]
+    jpeg_quality: u8,
+    /// Skip the scan check.
+    #[arg(long)]
+    no_check: bool,
+}
+
+#[derive(Args, Default)]
+struct ArtArgs {
+    /// How the picture fills the code: contain or cover.
+    #[arg(long, value_parser = parse_fit)]
+    fit: Option<Fit>,
+    /// 1.0 = unchanged, 0.0-4.0.
+    #[arg(long)]
+    contrast: Option<f32>,
+    /// 1.0 = unchanged, 0.0-4.0.
+    #[arg(long)]
+    brightness: Option<f32>,
+    /// Turn the picture into the code's two colours.
+    #[arg(long)]
+    mono: bool,
+    /// Dot width as a share of the module, 0.2-1.0.
+    #[arg(long)]
+    dot_ratio: Option<f32>,
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => {
+            let _ = e.print();
+            // Usage errors exit 1 (clap's own code is 2, which here means "does not scan").
+            return ExitCode::from(if e.use_stderr() { 1 } else { 0 });
+        }
+    };
+    match run(cli.cmd) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run(cmd: Cmd) -> Result<ExitCode, String> {
+    let (common, picture, gif, art) = match cmd {
+        Cmd::Check { image, text } => {
+            let failed = scan_failures(&read(&image)?, &text, &code_limits())?;
+            return Ok(verdict(&image, &failed));
+        }
+        Cmd::Basic(common) => (common, None, None, ArtArgs::default()),
+        Cmd::Art {
+            common,
+            picture,
+            art,
+        } => (common, Some(picture), None, art),
+        Cmd::Video { common, gif, art } => (common, None, Some(gif), art),
+    };
+    let ext = common
+        .output
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    match (ext.as_str(), gif.is_some()) {
+        ("png" | "jpg" | "jpeg" | "svg", false) | ("gif", true) => {}
+        (_, false) => return Err("output must end in .png, .jpg, .jpeg or .svg".into()),
+        (_, true) => return Err("video output must end in .gif".into()),
+    }
+
+    let mut enc = EncodeOptions::default();
+    enc.ec_level = common.ec.unwrap_or(enc.ec_level);
+    enc.version = common.qr_version;
+    let code = Code::encode(&common.text, &enc).map_err(msg)?;
+    let mut style = Style::default();
+    style.dark = common.dark.unwrap_or(style.dark);
+    style.light = common.light.unwrap_or(style.light);
+    style.module_px = common.module_px.unwrap_or(style.module_px);
+    style.quiet_zone = common.quiet_zone.unwrap_or(style.quiet_zone);
+    let mut opts = ArtOptions::default();
+    opts.fit = art.fit.unwrap_or(opts.fit);
+    opts.contrast = art.contrast.unwrap_or(opts.contrast);
+    opts.brightness = art.brightness.unwrap_or(opts.brightness);
+    opts.dot_ratio = art.dot_ratio.unwrap_or(opts.dot_ratio);
+    if art.mono {
+        opts.color = ColorMode::Mono;
+    }
+
+    let renderer = Renderer::cpu();
+    let picture = match &picture {
+        Some(p) => Some(Picture::decode(&read(p)?, &Limits::default()).map_err(msg)?),
+        None => None,
+    };
+    let raster = || match &picture {
+        Some(p) => renderer.render_art(&code, &style, p, &opts),
+        None => renderer.render(&code, &style),
+    };
+    // An SVG cannot be read back without a rasteriser, so the raster render
+    // made with the same options is checked instead.
+    let mut svg_raster = None;
+    let bytes = match (ext.as_str(), &gif) {
+        (_, Some(g)) => gif_from_gif(
+            &renderer,
+            &code,
+            &style,
+            &opts,
+            &read(g)?,
+            &GifOptions::default(),
+        ),
+        ("svg", _) => {
+            svg_raster = Some(raster().map_err(msg)?);
+            match &picture {
+                Some(p) => svg_art(&code, &style, p, &opts),
+                None => svg(&code, &style),
+            }
+            .map(String::into_bytes)
+        }
+        ("png", _) => raster().and_then(|i| png(&i)),
+        _ => raster().and_then(|i| jpeg(&i, common.jpeg_quality)),
+    }
+    .map_err(msg)?;
+    std::fs::write(&common.output, &bytes)
+        .map_err(|e| format!("cannot write {}: {e}", common.output.display()))?;
+
+    if common.no_check {
+        return Ok(ExitCode::SUCCESS);
+    }
+    let failed = match svg_raster {
+        Some(img) => Vec::from_iter(failure(
+            check(&img, &common.text),
+            "raster render of the SVG",
+        )),
+        None => scan_failures(&bytes, &common.text, &own_output_limits())?,
+    };
+    Ok(verdict(&common.output, &failed))
+}
+
+/// Exit 0 when nothing failed, else a warning naming what failed and exit 2.
+fn verdict(path: &Path, failed: &[String]) -> ExitCode {
+    if failed.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let path = path.display();
+    eprintln!(
+        "warning: {path} does not scan as the given text: {}",
+        failed.join("; ")
+    );
+    ExitCode::from(2)
+}
+
+/// What in `bytes` (an image file; every frame of a GIF) does not scan as `text`.
+fn scan_failures(bytes: &[u8], text: &str, limits: &Limits) -> Result<Vec<String>, String> {
+    if bytes.starts_with(b"GIF8") {
+        let mut failed = Vec::new();
+        for (i, frame) in GifFrames::new(bytes, limits).map_err(msg)?.enumerate() {
+            let (picture, _) = frame.map_err(msg)?;
+            let label = format!("frame {}", i + 1);
+            failed.extend(failure(check(picture.as_image(), text), &label));
+        }
+        return Ok(failed);
+    }
+    let picture = Picture::decode(bytes, limits).map_err(msg)?;
+    Ok(Vec::from_iter(failure(
+        check(picture.as_image(), text),
+        "image",
+    )))
+}
+
+fn failure(report: ScanReport, what: &str) -> Option<String> {
+    match (report.passed, report.decoded_text) {
+        (true, _) => None,
+        (false, Some(t)) => Some(format!("{what} reads as {t:?}")),
+        (false, None) => Some(format!("{what} has no readable code")),
+    }
+}
+
+/// Default input limits, widened to the largest code this tool writes:
+/// version 40 (177 modules) with 16-module margins at 32 px per module.
+fn code_limits() -> Limits {
+    let mut l = Limits::default();
+    l.max_width = (177 + 2 * 16) * 32;
+    l.max_height = l.max_width;
+    l
+}
+
+/// Limits for reading back our own output: a long animation can pass the
+/// default frame and total-pixel caps even when its input did not.
+fn own_output_limits() -> Limits {
+    let mut l = code_limits();
+    l.max_frames = u32::MAX;
+    l.max_total_pixels = u64::MAX;
+    l
+}
+
+fn read(path: &Path) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+fn msg(e: Error) -> String {
+    e.to_string()
+}
+
+fn parse_ec(s: &str) -> Result<EcLevel, String> {
+    match s.to_ascii_uppercase().as_str() {
+        "L" => Ok(EcLevel::L),
+        "M" => Ok(EcLevel::M),
+        "Q" => Ok(EcLevel::Q),
+        "H" => Ok(EcLevel::H),
+        _ => Err("expected L, M, Q or H".into()),
+    }
+}
+
+fn parse_fit(s: &str) -> Result<Fit, String> {
+    match s {
+        "contain" => Ok(Fit::Contain),
+        "cover" => Ok(Fit::Cover),
+        _ => Err("expected contain or cover".into()),
+    }
+}
+
+fn parse_color(s: &str) -> Result<Rgba, String> {
+    if !matches!(s.len(), 6 | 8) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("expected RRGGBB or RRGGBBAA in hex, got {s:?}"));
+    }
+    let mut c = [255; 4];
+    for (i, v) in c.iter_mut().take(s.len() / 2).enumerate() {
+        // Infallible: every byte was checked to be a hex digit.
+        *v = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap_or(0);
+    }
+    Ok(c)
+}
