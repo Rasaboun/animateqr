@@ -9,7 +9,7 @@
 /bindings/apple/.swiftpm/
 /bindings/android/src/main/kotlin/generated/
 /bindings/android/src/main/jniLibs/
-/bindings/android/src/main/resources/META-INF/THIRD-PARTY-NOTICES
+/bindings/android/src/main/resources/
 /bindings/android/build/
 /bindings/android/.gradle/
 /bindings/android/local.properties

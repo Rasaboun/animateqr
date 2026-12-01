@@ -21,6 +21,11 @@ android {
     }
     sourceSets {
         getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("androidTest") {
+            kotlin.srcDir("src/sharedTest/kotlin")
+            // tests/cross_platform_hashes.txt and tests/fixtures/ ride along as assets
+            assets.srcDir(repoRoot.resolve("tests"))
+        }
     }
     testOptions {
         unitTests.all {
@@ -33,10 +38,11 @@ android {
     }
 }
 
-// The licence notices ship inside the AAR (META-INF/THIRD-PARTY-NOTICES).
+// The licence notices ship inside the AAR's classes.jar, under a path of our
+// own (apps merge every library's META-INF; a generic name could clash).
 val copyNotices by tasks.registering(Copy::class) {
     from(repoRoot.resolve("bindings/THIRD-PARTY-NOTICES"))
-    into(layout.projectDirectory.dir("src/main/resources/META-INF"))
+    into(layout.projectDirectory.dir("src/main/resources/META-INF/animateqr"))
 }
 tasks.named("preBuild") { dependsOn(copyNotices) }
 
@@ -44,4 +50,6 @@ dependencies {
     implementation("net.java.dev.jna:jna:$jna@aar")
     testImplementation("net.java.dev.jna:jna:$jna")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }
