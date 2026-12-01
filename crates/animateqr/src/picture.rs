@@ -14,19 +14,35 @@ impl Picture {
         let mut reader = image::ImageReader::new(Cursor::new(bytes))
             .with_guessed_format()
             .map_err(|e| Error::UnreadableImage(e.to_string()))?;
+        #[cfg(feature = "gif")]
+        if reader.format() == Some(image::ImageFormat::Gif) {
+            // The image crate checks only the GIF screen against the limits,
+            // then allocates whatever size the first frame declares.
+            // GifFrames checks every frame before allocating it.
+            return match crate::GifFrames::new(bytes, limits)?.next() {
+                Some(frame) => Ok(frame?.0),
+                None => Err(Error::UnreadableImage("GIF has no frames".into())),
+            };
+        }
         let mut image_limits = image::Limits::default();
         image_limits.max_image_width = Some(limits.max_width);
         image_limits.max_image_height = Some(limits.max_height);
         reader.limits(image_limits);
-        let decoded = reader.decode().map_err(|e| match e {
+        let error = |e| match e {
             image::ImageError::Limits(_) => {
                 Error::LimitExceeded("picture is larger than the limits allow")
             }
             other => Error::UnreadableImage(other.to_string()),
-        })?;
-        let rgba = decoded.into_rgba8();
-        let (w, h) = rgba.dimensions();
-        limits.check_size(w, h)?;
+        };
+        let decoder = reader.into_decoder().map_err(error)?;
+        let (w, h) = image::ImageDecoder::dimensions(&decoder);
+        if w == 0 || h == 0 {
+            return Err(Error::UnreadableImage("picture has zero size".into()));
+        }
+        limits.check_size(w, h)?; // every limit, before any pixel is read
+        let rgba = image::DynamicImage::from_decoder(decoder)
+            .map_err(error)?
+            .into_rgba8();
         Ok(Picture {
             image: Image::from_rgba(w, h, rgba.into_raw())?,
         })
