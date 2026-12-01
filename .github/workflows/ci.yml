@@ -28,3 +28,50 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace
       - run: cargo test -p animateqr --features parallel
+
+  ffi-header:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cbindgen --version 0.29.2 --locked
+      - run: cbindgen --config crates/animateqr-ffi/cbindgen.toml --crate animateqr-ffi --output crates/animateqr-ffi/include/animateqr.h
+      - run: git diff --exit-code -- crates/animateqr-ffi/include/animateqr.h
+
+  ffi-smoke:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the static library and link the C smoke test
+        shell: bash
+        run: |
+          cargo rustc -p animateqr-ffi --lib --crate-type staticlib -- --print native-static-libs 2>&1 | tee build.log
+          libs=$(sed -n 's/.*native-static-libs: //p' build.log)
+          cc crates/animateqr-ffi/tests/c/smoke.c -Icrates/animateqr-ffi/include target/debug/libanimateqr_ffi.a $libs -o smoke
+          ./smoke
+      # The ffi crate turns on the core's "parallel" feature, so the workspace
+      # test above builds the core with rayon; this covers the serial path.
+      - run: cargo test -p animateqr
+
+  ffi-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - run: cargo build -p animateqr-ffi --target aarch64-apple-ios
+
+  ffi-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - run: cargo ndk -t arm64-v8a build -p animateqr-ffi
