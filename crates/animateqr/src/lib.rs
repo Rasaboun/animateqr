@@ -7,6 +7,8 @@ mod check;
 mod code;
 mod error;
 #[cfg(feature = "gif")]
+mod gif_frames;
+#[cfg(feature = "gif")]
 mod gif_writer;
 mod image;
 mod limits;
@@ -23,6 +25,8 @@ mod transform;
 pub use check::{ScanReport, check};
 pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
+#[cfg(feature = "gif")]
+pub use gif_frames::{GifFrames, gif_from_gif};
 #[cfg(feature = "gif")]
 pub use gif_writer::{GifOptions, GifWriter};
 pub use image::{Image, Rgba};

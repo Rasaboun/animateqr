@@ -40,6 +40,10 @@ impl Picture {
         })
     }
 
+    pub(crate) fn from_image(image: Image) -> Picture {
+        Picture { image }
+    }
+
     pub fn width(&self) -> u32 {
         self.image.width()
     }
