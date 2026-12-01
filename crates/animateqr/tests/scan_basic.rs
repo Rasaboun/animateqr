@@ -78,6 +78,35 @@ fn repaint(img: &Image, dark: u8, light: u8) -> Image {
     Image::from_rgba(img.width(), img.height(), px).unwrap()
 }
 
+/// The code with its dark modules black at opacity `alpha` and its light
+/// modules fully transparent.
+fn translucent(img: &Image, alpha: u8) -> Image {
+    let px = img
+        .pixels()
+        .chunks(4)
+        .flat_map(|p| {
+            if p[0] < 128 {
+                [0, 0, 0, alpha]
+            } else {
+                [9, 9, 9, 0]
+            }
+        })
+        .collect();
+    Image::from_rgba(img.width(), img.height(), px).unwrap()
+}
+
+#[test]
+fn check_sees_translucent_pixels_as_they_look_on_white() {
+    // On white, black at opacity a looks like grey 255 - a, and a fully
+    // transparent pixel looks white whatever its colour channels say.
+    // a = 40 looks like #d7d7d7: a 16% gap, too faint.
+    // a = 80 looks like #afafaf: a 31% gap, readable.
+    let text = "https://example.com";
+    let good = render(text, EcLevel::M);
+    assert!(!check(&translucent(&good, 40), text).passed);
+    assert!(check(&translucent(&good, 80), text).passed);
+}
+
 #[test]
 fn check_fails_faint_codes() {
     let text = "https://example.com";
