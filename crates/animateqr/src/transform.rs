@@ -791,6 +791,31 @@ mod reference_tests {
         }
     }
 
+    proptest! {
+        #![proptest_config(config(6))]
+
+        // Rows wider than the y pass's 1024-byte stack chunk (a code area over 256 px, such as 13 px modules) give the bytes of the pre-step-A code.
+        #[test]
+        fn resize_matches_reference_on_rows_wider_than_a_chunk(
+            (img, w, h) in (257..=320u32, 257..=320u32)
+                .prop_flat_map(|(w, h)| (noise(w + 16, h + h / 2), Just(w), Just(h)))
+        ) {
+            prop_assert!(
+                resize(&img, w, h) == reference::resize(&img, w, h),
+                "{}x{} -> {w}x{h}", img.width(), img.height()
+            );
+            let bg = [255u8; 4];
+            let mut composited = img.clone();
+            reference::composite_over(&mut composited, bg);
+            for fit in [Fit::Contain, Fit::Cover] {
+                prop_assert!(
+                    fit_over(&img, w, fit, bg) == reference::fit(&composited, w, fit, bg),
+                    "{}x{} {fit:?} side {w}", img.width(), img.height()
+                );
+            }
+        }
+    }
+
     /// A `w` x `h` picture with random colours and alphas drawn from
     /// {0, 1, 128, 254, 255}, or fully opaque when `opaque`.
     fn translucent(w: u32, h: u32, opaque: bool) -> impl Strategy<Value = Image> {
