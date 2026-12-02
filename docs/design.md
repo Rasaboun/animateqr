@@ -222,6 +222,17 @@ The benchmark scenarios (results in [`benchmarks.md`](benchmarks.md)):
 | 3 | GIF from a 100-frame 480 px GIF | ≤ 5 s on a phone, ≤ 2 s on one server vCPU |
 | 4 | 300 pushed 1280 × 720 frames | none yet |
 
+Memory: a picture is never copied at full size (transparency is blended while it is resized),
+and animated GIFs reuse their buffers frame after frame. `crates/animateqr/tests/alloc_budget.rs`
+holds the limits:
+- an art code from a 1200 px picture peaks under 2 MB;
+- a pushed 1280 × 720 frame allocates under 1.85 MB;
+- a 480 px frame of an input GIF allocates under 1.05 MB.
+
+With `parallel`, frames are drawn in batches of one per thread, so memory grows with the thread
+count; the limits are measured on 4 threads. Speed-ups keep the output bytes identical: the
+shared hash file and the golden files pin them.
+
 The CPU path is the reference. A GPU path is added only for a step that misses its pass mark
 after CPU optimisation, it must pass the same scan tests, and it must stay within ±1 per colour
 channel of the CPU.

@@ -15,29 +15,30 @@ nothing about pass or fail. The other columns are filled in when those runs happ
 
 | # | Bench | Target device | Pass mark | native (this Mac, Apple Silicon) | wasm/Node | phone browser | Lambda |
 |---|---|---|---|---|---|---|---|
-| 1 | `art_1200` | mid-range phone browser (iPhone 12 / Pixel 6a class) | ≤ 50 ms | 5.21 ms | 19.0 ms¹ | | |
-| 2 | `art_redraw` | same | ≤ 8 ms (half a 60 fps frame) | 0.220 ms | 8.0 ms¹ | | |
-| 3 | `gif_100x480` | same | ≤ 5 s | 824 ms (`parallel`: 348 ms) | 1082 ms | | |
-| 3 | `gif_100x480` | server (one Lambda vCPU) | ≤ 2 s | 824 ms (`parallel`: 348 ms) | 1082 ms | | |
-| 4 | `push_300x720p` | none yet | none yet | 2.20 s (`parallel`: 636 ms) | 3984 ms | | |
+| 1 | `art_1200` | mid-range phone browser (iPhone 12 / Pixel 6a class) | ≤ 50 ms | 1.30 ms (`parallel`: 0.46 ms) | 12.7 ms¹ | | |
+| 2 | `art_redraw` | same | ≤ 8 ms (half a 60 fps frame) | 0.075 ms | 5.7 ms¹ | | |
+| 3 | `gif_100x480` | same | ≤ 5 s | 676 ms (`parallel`: 266 ms) | 879 ms | | |
+| 3 | `gif_100x480` | server (one Lambda vCPU) | ≤ 2 s | 676 ms (`parallel`: 266 ms) | 879 ms | | |
+| 4 | `push_300x720p` | none yet | none yet | 1.32 s (`parallel`: 286 ms) | 2066 ms | | |
 
 The native numbers are criterion's middle estimate. The wasm/Node numbers come from
-`crates/animateqr-wasm/bench/RESULTS.md` (Node 24, the same Mac; Chromium desktop numbers are
-there too). They go through the public npm API, so ¹ they also include decoding the input
+`crates/animateqr-wasm/bench/RESULTS.md` (Node 24, the same Mac; Chromium desktop numbers from
+before performance step A are there too). They go through the public npm API, so ¹ they also include decoding the input
 picture and encoding the output PNG, which the native benches leave out.
 
 **Reading the numbers:** a phone is roughly 2–4× slower than this Mac. `art_1200` and
-`gif_100x480` should pass with room to spare. `art_redraw` (8.0 ms in Node, 6.7 ms in
-Chromium) is about at its pass mark already, so live preview is the one place where milestone
-5's GPU path may be needed. Measure on a real phone before deciding.
+`gif_100x480` should pass with room to spare. `art_redraw` (5.7 ms in Node) could still miss its
+8 ms pass mark on a phone. Drawing is only 0.075 ms of it natively: nearly all of the time is the
+PNG decode and encode that the npm call includes. So a live preview that skips the PNG round
+trip, rather than a GPU path, is the likely fix. Measure on a real phone before deciding.
 
 ## Native run
 
 - **Machine:** Apple M3 Pro, 11 cores (5 performance, 6 efficiency).
-  - The machine was busy with other work during the run (load average 11 to 12), so treat these
-    numbers as an upper bound.
-- **Toolchain:** rustc 1.99.0 (Homebrew), `bench` profile. Criterion 0.7 in `--quick` mode.
-- **Code:** benches committed on top of `820aa82`.
+  - Load average 7 to 12 during the run, mostly from the benches' own threads and the test runs
+    just before them.
+- **Toolchain:** rustc 1.100.0, `bench` profile. Criterion 0.7, full runs (not `--quick`).
+- **Code:** `89a91e5`, the end of performance step A.
 - **`parallel`:** rayon with its default thread count (11 here). One Lambda vCPU means a single
   thread, so the Lambda target compares against the plain number.
 
@@ -71,3 +72,53 @@ These are shared by every bench, and the wasm benches must use the same ones.
   - The frames cycle through 4 prebuilt pictures, because 300 distinct frames would take about
     1.1 GB.
   - Criterion `sample_size(10)`.
+
+## Performance step A
+
+Step A made drawing faster and lighter without changing a single output byte: the shared hash
+file (`tests/cross_platform_hashes.txt`) and the golden files are
+unchanged, on both the plain and the `parallel` build.
+
+**Time** (criterion middle estimates on this Mac; before is `252b161`):
+
+| Bench | before | after | change | before, `parallel` | after, `parallel` | change |
+|---|---:|---:|---:|---:|---:|---:|
+| `art_1200` | 7.10 ms | 1.30 ms | −82% | 3.43 ms | 0.46 ms | −87% |
+| `art_redraw` | 318 µs | 75 µs | −77% | 218 µs | 76 µs | −65% |
+| `gif_100x480` | 904 ms | 676 ms | −25% | 358 ms | 266 ms | −26% |
+| `push_300x720p` | 2.40 s | 1.32 s | −45% | 514 ms | 286 ms | −44% |
+
+**Memory** (heap, measured with a counting allocator on the bench inputs; `parallel` with 11
+threads). Peak is the most memory in use at once; allocated is everything allocated over the run.
+
+| Bench | peak before → after | allocated before → after | `parallel` peak | `parallel` allocated |
+|---|---|---|---|---|
+| `art_1200` | 6.8 → 1.3 MB | 7.3 → 1.6 MB | 6.8 → 1.4 MB | 7.3 → 1.7 MB |
+| `art_redraw` | 0.6 → 0.5 MB | 1.0 → 0.8 MB | 0.6 → 0.5 MB | 1.0 → 0.8 MB |
+| `gif_100x480` | 7.8 → 7.9 MB | 511 → 37 MB | 27.8 → 14.2 MB | 511 → 47 MB |
+| `push_300x720p` | 14.2 → 10.9 MB | 2,651 → 132 MB | 87.5 → 17.2 MB | 2,651 → 151 MB |
+
+The GIF being written (about 7 MB for `gif_100x480`) makes up most of the remaining GIF peaks.
+With `parallel`, frames are drawn in batches of one per thread, so those peaks grow with the
+thread count.
+
+`crates/animateqr/tests/alloc_budget.rs` keeps these gains from coming back:
+
+| Test | limit | before | after | after, `parallel` (4 threads) |
+|---|---:|---:|---:|---:|
+| art from a 1200 px picture, peak | 2 MB | 7.09 MB | 1.33 MB | 1.34 MB |
+| per pushed 1280 × 720 frame, allocated | 1.85 MB | 5.48 MB | 0.35 MB | 0.49 MB |
+| per 480 px frame of an input GIF, allocated | 1.05 MB | 4.47 MB | 0.45 MB | 0.56 MB |
+
+**Where the time and memory went:**
+- A picture is never copied at full size: transparency is blended while it is resized.
+- The resize works out each output pixel's sources once per axis, reads opaque rows in place and,
+  with `parallel`, splits its rows across threads (not for small pictures, where splitting
+  costs more than it saves).
+- Animated GIFs reuse their buffers frame after frame and draw input GIF frames from the decoder's
+  own canvas.
+- With `parallel`, each frame's GIF compression runs on the batch's threads.
+
+**What is left:** the colour quantizer (`color_quant`, about 60% of GIF time) and the GIF
+compressor (`weezl`) take most of the remaining GIF time. Making them faster changes the output
+bytes, which step A ruled out.
