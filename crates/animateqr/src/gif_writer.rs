@@ -139,25 +139,42 @@ impl<W: Write> GifWriter<W> {
         }
         let (code, style, art) = (&self.code, &self.style, &self.art);
         let mono = art.color == ColorMode::Mono;
-        let draw = |((layer, _), (canvas, indices)): (&(Image, u32), &mut (Image, Vec<u8>))| {
-            compose_into(code, style, art, layer, canvas);
-            quantize(canvas, style, mono, indices)
+        let draw = |(layer, delay_ms): &(Image, u32), slot: &mut (Image, Vec<u8>)| {
+            compose_into(code, style, art, layer, &mut slot.0);
+            let palette = quantize(&slot.0, style, mono, &mut slot.1);
+            (palette, *delay_ms)
         };
+        // With threads, each frame is also LZW-compressed on the batch's
+        // threads instead of the writing one: `make_lzw_pre_encoded` makes
+        // the same `lzw_encode` call as `write_frame`, so the bytes match.
         #[cfg(feature = "parallel")]
-        let palettes: Vec<Vec<u8>> = {
+        let frames: Vec<gif::Frame> = {
             use rayon::prelude::*;
             let slots = self.slots.par_iter_mut();
-            self.pending.par_iter().zip(slots).map(draw).collect()
+            (self.pending.par_iter().zip(slots))
+                .map(|(item, slot)| {
+                    let (palette, delay_ms) = draw(item, slot);
+                    let mut frame = gif_frame(side as u16, &slot.1, palette, delay_ms);
+                    frame.make_lzw_pre_encoded();
+                    frame
+                })
+                .collect()
         };
         #[cfg(not(feature = "parallel"))]
-        let palettes: Vec<Vec<u8>> = self.pending.iter().zip(&mut self.slots).map(draw).collect();
-        let frames = self.pending.drain(..).zip(&self.slots).zip(palettes);
-        for (((layer, delay_ms), (_, indices)), palette) in frames {
-            let frame = gif_frame(side as u16, indices, palette, delay_ms);
-            self.encoder
-                .write_frame(&frame)
-                .map_err(|e| Error::Encode(e.to_string()))?;
-            self.free_layers.push(layer.into_pixels());
+        let frames: Vec<gif::Frame> = (self.pending.iter().zip(&mut self.slots))
+            .map(|(item, slot)| {
+                let (palette, delay_ms) = draw(item, slot);
+                gif_frame(side as u16, &slot.1, palette, delay_ms)
+            })
+            .collect();
+        let layers = self.pending.drain(..).map(|(layer, _)| layer.into_pixels());
+        self.free_layers.extend(layers);
+        for frame in frames {
+            #[cfg(feature = "parallel")]
+            let written = self.encoder.write_lzw_pre_encoded_frame(&frame);
+            #[cfg(not(feature = "parallel"))]
+            let written = self.encoder.write_frame(&frame);
+            written.map_err(|e| Error::Encode(e.to_string()))?;
         }
         Ok(())
     }
