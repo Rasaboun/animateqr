@@ -20,11 +20,20 @@ pub(crate) fn over(p: Rgba, background: Rgba) -> Rgba {
     [c(0), c(1), c(2), ((d + 127) / 255) as u8]
 }
 
-/// `top` laid over `under` with weight `w` out of 255, every channel rounded:
-/// 0 gives `under`, 255 gives `top`.
+/// `top` mixed into `under` with weight `w` out of 255, each colour counted
+/// by how much of it shows (its alpha), so a see-through colour's RGB never
+/// tints the result. 0 gives `under`; 255 gives `top` unless `top` is fully
+/// transparent. Two opaque colours give exactly
+/// `(under * (255 - w) + top * w + 127) / 255` per channel.
 pub(crate) fn mix(under: Rgba, top: Rgba, w: u8) -> Rgba {
-    let w = w as u32;
-    std::array::from_fn(|i| ((under[i] as u32 * (255 - w) + top[i] as u32 * w + 127) / 255) as u8)
+    let (a, b) = (under[3] as u32 * (255 - w as u32), top[3] as u32 * w as u32);
+    // 255 x the resulting alpha
+    let d = a + b;
+    if d == 0 {
+        return under;
+    }
+    let c = |i: usize| ((under[i] as u32 * a + top[i] as u32 * b + d * 127 / 255) / d) as u8;
+    [c(0), c(1), c(2), ((d + 127) / 255) as u8]
 }
 
 /// Lays every pixel of `img` over `background`.
@@ -573,6 +582,21 @@ pub(crate) mod reference {
 
 #[cfg(test)]
 mod tests {
+    // Opaque colours mix exactly as (under * (255 - w) + top * w + 127) / 255,
+    // the formula every golden and cross-platform hash was made with.
+    #[test]
+    fn mix_of_opaque_colours_is_the_plain_weighted_average() {
+        for w in 0..=255u32 {
+            for u in 0..=255u32 {
+                for v in [0, 1, 127, 128, 254, 255, u ^ 0x5a] {
+                    let got = super::mix([u as u8, 0, 0, 255], [v as u8, 0, 0, 255], w as u8);
+                    assert_eq!(got[0] as u32, (u * (255 - w) + v * w + 127) / 255);
+                    assert_eq!(got[3], 255);
+                }
+            }
+        }
+    }
+
     use super::*;
     use crate::{Image, style::Fit};
 

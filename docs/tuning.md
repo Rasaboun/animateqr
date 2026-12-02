@@ -110,5 +110,7 @@ rxing) are never weakened to make a test pass.
 - Result: 0.52 is the smallest ratio measured that passes every size. The edge is sharp (at
   10 px, 0.51 fails 5 of 10 and 0.52 none), so the default is 0.55, a margin above it. At 8 px
   that is 4 px of QR colour with a faint edge, close to the old 4 px dot.
-- Side effects: colour codes at the default change bytes at every module size; mono codes at
-  the default keep them from 8 to 16 px.
+- Side effects: colour codes at the default change bytes at every module size. Mono PNG, JPEG
+  and GIF output at the default keeps its bytes from 8 to 16 px; mono SVG now writes dot
+  coordinates to 4 decimals (a ten-thousandth of a module), so its bytes change where they had
+  more, with the same geometry.

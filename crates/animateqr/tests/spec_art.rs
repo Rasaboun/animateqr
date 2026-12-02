@@ -578,6 +578,50 @@ fn transparent_picture_stays_see_through_on_a_see_through_background() {
     });
 }
 
+// A see-through colour adds only what shows to a dot's edge: its invisible RGB never tints the
+// mix. (Colour mode, 8 px modules at the default 0.55: edge pixels are covered 0.2 or 0.04.)
+#[test]
+fn dot_edges_mix_only_what_shows_of_see_through_colours() {
+    let code = &codes()[0];
+    let a = ArtOptions::default();
+    // invisible white light, invisible picture: a dark dot's edge is dark, as opaque as covered
+    let mut s = Style::default();
+    s.light = [255, 255, 255, 0];
+    let pic = picture(8, 8, |_, _| [0, 0, 0, 0]);
+    let mut edges = 0;
+    each_pixel(
+        code,
+        &s,
+        &a,
+        &render(code, &s, &pic, &a),
+        |got, want, spot| {
+            if let Spot::Edge(_, _, w) = spot {
+                let dark_edge = [0, 0, 0, w as u8];
+                assert_eq!(got, if want == s.light { s.light } else { dark_edge });
+                edges += 1;
+            }
+        },
+    );
+    assert!(edges > 0);
+    // invisible black light over an opaque red picture: a light dot's edge is red, fading out
+    // where covered, with no dark ring
+    s.light = [0, 0, 0, 0];
+    let pic = picture(8, 8, |_, _| [255, 0, 0, 255]);
+    each_pixel(
+        code,
+        &s,
+        &a,
+        &render(code, &s, &pic, &a),
+        |got, want, spot| {
+            if let Spot::Edge(_, _, w) = spot
+                && want == s.light
+            {
+                assert_eq!(got, [255, 0, 0, 255 - w as u8]);
+            }
+        },
+    );
+}
+
 // In mono, transparent picture pixels still show the light colour when it is darker than mid-grey.
 // Style allows dark black with light grey 110 (contrast 110 >= 51), but mono
 // splits at a fixed 128, after transparency has become the light colour.
