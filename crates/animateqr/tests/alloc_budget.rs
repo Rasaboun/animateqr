@@ -51,6 +51,21 @@ fn measure<T>(f: impl FnOnce() -> T) -> (T, Usage) {
     (out, usage)
 }
 
+/// Runs `f` on a 4-thread pool when built with `parallel`. Frames are drawn
+/// in batches of one per thread and resize rows split per thread, so memory
+/// per frame grows with the thread count; a fixed pool makes the budgets
+/// hold on any machine.
+fn on_4_threads<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+    #[cfg(feature = "parallel")]
+    return rayon::ThreadPoolBuilder::new()
+        .num_threads(4)
+        .build()
+        .unwrap()
+        .install(f);
+    #[cfg(not(feature = "parallel"))]
+    f()
+}
+
 /// A `w` x `h` opaque picture of pseudo-random colours; `k` varies it.
 fn opaque_picture(w: u32, h: u32, k: u32) -> Picture {
     let mut s = 12_345u32 ^ k.wrapping_mul(2_654_435_761);
@@ -78,7 +93,8 @@ fn art_from_a_large_opaque_picture_peaks_below_2_mb() {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (code, picture) = (code(), opaque_picture(1200, 1200, 0));
     let (style, art, renderer) = (Style::default(), ArtOptions::default(), Renderer::cpu());
-    let (_image, usage) = measure(|| renderer.render_art(&code, &style, &picture, &art).unwrap());
+    let (_image, usage) =
+        on_4_threads(|| measure(|| renderer.render_art(&code, &style, &picture, &art).unwrap()));
     eprintln!("art 1200: {usage:?}");
     assert!(usage.peak <= 2 * 1024 * 1024, "{usage:?}");
 }
@@ -107,16 +123,18 @@ fn pushed_720p_frames_allocate_under_1_76_mb_each() {
     let code = code();
     let frames: Vec<Picture> = (0..4).map(|k| opaque_picture(1280, 720, k)).collect();
     let (style, art) = (Style::default(), ArtOptions::default());
-    let mut writer = Renderer::cpu()
-        .gif_writer(&code, &style, &art, Vec::new(), &GifOptions::default())
-        .unwrap();
-    for f in &frames[..2] {
-        writer.push_frame(f, 40).unwrap();
-    }
-    let ((), usage) = measure(|| {
-        for i in 0..20 {
-            writer.push_frame(&frames[i % 4], 40).unwrap();
+    let ((), usage) = on_4_threads(|| {
+        let mut writer = Renderer::cpu()
+            .gif_writer(&code, &style, &art, Vec::new(), &GifOptions::default())
+            .unwrap();
+        for f in &frames[..2] {
+            writer.push_frame(f, 40).unwrap();
         }
+        measure(|| {
+            for i in 0..20 {
+                writer.push_frame(&frames[i % 4], 40).unwrap();
+            }
+        })
     });
     eprintln!(
         "720p push, per frame: {} bytes ({usage:?})",
@@ -131,16 +149,18 @@ fn gif_input_frames_allocate_under_1_mb_each() {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (code, gif) = (code(), opaque_gif(480, 480, 30));
     let (style, art) = (Style::default(), ArtOptions::default());
-    let (_out, usage) = measure(|| {
-        gif_from_gif(
-            &Renderer::cpu(),
-            &code,
-            &style,
-            &art,
-            &gif,
-            &GifOptions::default(),
-        )
-        .unwrap()
+    let (_out, usage) = on_4_threads(|| {
+        measure(|| {
+            gif_from_gif(
+                &Renderer::cpu(),
+                &code,
+                &style,
+                &art,
+                &gif,
+                &GifOptions::default(),
+            )
+            .unwrap()
+        })
     });
     eprintln!(
         "gif input, per frame: {} bytes ({usage:?})",

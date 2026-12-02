@@ -46,3 +46,5 @@ gif = "0.14"
 sha2 = "0.10"
 resvg = { version = "0.50", default-features = false, features = ["raster-images"] }
 criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+# the memory budget tests pin a 4-thread pool, so they hold on any machine
+rayon = "1.10"
