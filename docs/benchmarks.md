@@ -99,11 +99,25 @@ threads). Peak is the most memory in use at once; allocated is everything alloca
 | `push_300x720p` | 14.2 → 10.9 MB | 2,651 → 132 MB | 87.5 → 17.2 MB | 2,651 → 151 MB |
 
 The GIF being written (about 7 MB for `gif_100x480`) makes up most of the remaining GIF peaks.
-With `parallel`, frames are drawn in batches of one per thread, so those peaks grow with the
-thread count, by about 0.7 MB per thread at this output size (about 8 bytes per output pixel,
-kept until `finish`). For `push_300x720p` the peak is 14.1 MB on 6 threads,
-15.4 MB on 8 and 42.1 MB on 48 (`RAYON_NUM_THREADS`); the total allocated stays between 147 and
-174 MB.
+With `parallel`, frames are drawn in batches of one per thread, but no more than fit in 64 MiB
+(about 8 bytes per output pixel per frame, kept until `finish`). At the default size that is
+never reached, so those peaks grow with the thread count by about 0.7 MB per thread: for
+`push_300x720p` the peak is 14.1 MB on 6 threads, 15.4 MB on 8 and 42.1 MB on 48
+(`RAYON_NUM_THREADS`); the total allocated stays between 147 and 174 MB.
+
+Large codes reach the 64 MiB budget and are drawn on fewer threads. For 22 pushed 720p frames
+drawn as a 1952 px code (32 px modules), on the same machine and load:
+
+| Threads | milestone 1 peak, time | step A without the budget | step A |
+|---:|---|---|---|
+| 4 | 123 MB, 2.1 s | 136 MB, 1.65 s | 70 MB, 2.8 s |
+| 6 | 172 MB, 1.8 s | 201 MB, 1.23 s | 70 MB, 2.9 s |
+| 8 | 215 MB, 1.5 s | not measured | 70 MB, 2.9 s |
+| 11 | 290 MB, 1.5 s | 364 MB, 0.89 s | 70 MB, 2.8 s |
+
+At that size two frames fit in the budget, so memory no longer grows with the thread count, and
+the time is that of two threads. A code whose single frame is over 64 MiB (above about
+2,800 px) is drawn one frame at a time and needs that frame's size.
 
 `crates/animateqr/tests/alloc_budget.rs` keeps these gains from coming back:
 
@@ -112,6 +126,7 @@ kept until `finish`). For `push_300x720p` the peak is 14.1 MB on 6 threads,
 | art from a 1200 px picture, peak | 2 MB | 7.09 MB | 1.33 MB | 1.34 MB |
 | per pushed 1280 × 720 frame, allocated | 1.85 MB | 5.48 MB | 0.35 MB | 0.49 MB |
 | per 480 px frame of an input GIF, allocated | 1.05 MB | 4.47 MB | 0.45 MB | 0.56 MB |
+| 1696 px mono animation of 4 frames, peak | 64 MiB | 24.2 MB (94 MB on 4 threads) | 27.9 MB | 52.9 MB |
 
 **Where the time and memory went:**
 - A picture is never copied at full size: transparency is blended while it is resized.

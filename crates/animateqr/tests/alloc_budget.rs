@@ -168,3 +168,32 @@ fn gif_input_frames_allocate_under_1_mb_each() {
     );
     assert!(usage.total / 30 <= 1_050_000, "{usage:?}");
 }
+
+// Large frames are drawn only as many at a time as fit in the writer's 64 MiB budget: a 1696 px animation (about 23 MB per frame in flight) peaks under 64 MiB on 4 threads (it was about 97 MB, one frame per thread).
+#[test]
+fn large_frames_on_4_threads_peak_under_64_mib() {
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut options = EncodeOptions::default();
+    options.version = Some(7);
+    let code = Code::encode("https://example.com/animateqr", &options).unwrap();
+    let mut style = Style::default();
+    style.module_px = 32;
+    // mono skips the colour quantizer, which is slow on 2.9 MP frames in debug builds
+    let mut art = ArtOptions::default();
+    art.color = ColorMode::Mono;
+    assert_eq!((code.size() + 8) * 32, 1696); // 4-module quiet zone each side
+    let frames: Vec<Picture> = (0..4).map(|k| opaque_picture(1280, 720, k)).collect();
+    let (_out, usage) = on_4_threads(|| {
+        measure(|| {
+            let mut writer = Renderer::cpu()
+                .gif_writer(&code, &style, &art, std::io::sink(), &GifOptions::default())
+                .unwrap();
+            for f in &frames {
+                writer.push_frame(f, 40).unwrap();
+            }
+            writer.finish().unwrap()
+        })
+    });
+    eprintln!("1696 px frames: {usage:?}");
+    assert!(usage.peak <= 64 << 20, "{usage:?}");
+}

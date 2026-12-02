@@ -18,19 +18,19 @@ pub struct GifOptions {
 /// encoded as they arrive, so memory does not grow with the frame count.
 ///
 /// From its first frame until [`GifWriter::finish`], the writer keeps its
-/// working buffers: about 8 bytes per output pixel (about 0.7 MB at the
-/// default 296 px). With the `parallel` feature, frames are drawn in
-/// batches of one per thread and it keeps that much per thread. To cap it,
-/// push from inside your own rayon pool (`ThreadPool::install`) or set
-/// `RAYON_NUM_THREADS`.
+/// working buffers: about 8 bytes per output pixel for each frame drawn at
+/// once (about 0.7 MB at the default 296 px). With the `parallel` feature,
+/// frames are drawn in batches of one per thread, but no more than fit in
+/// 64 MiB, so large codes are drawn on fewer threads. A batch always holds
+/// at least one frame, however large.
 pub struct GifWriter<W: Write> {
     code: Code,
     style: Style,
     art: ArtOptions,
     limits: Limits,
     encoder: gif::Encoder<W>,
-    /// Prepared picture layers (code-area size) waiting to be drawn: a batch
-    /// holds one per thread. A pushed frame is never kept at full size.
+    /// Prepared picture layers (code-area size) waiting to be drawn, up to
+    /// [`frames_in_flight`]. A pushed frame is never kept at full size.
     pending: Vec<(Image, u32)>,
     pushed: u32,
     input_pixels: u64,
@@ -119,7 +119,9 @@ impl<W: Write> GifWriter<W> {
             buffer,
         );
         self.pending.push((layer, delay_ms));
-        if self.pending.len() >= batch_size() {
+        let side = self.style.side_px(self.code.size());
+        let area = self.code.size() as u32 * self.style.module_px;
+        if self.pending.len() >= frames_in_flight(threads(), side, area) {
             self.flush()?;
         }
         Ok(())
@@ -200,11 +202,23 @@ fn gif_frame(side: u16, indices: &[u8], palette: Vec<u8>, delay_ms: u32) -> gif:
     }
 }
 
-fn batch_size() -> usize {
+fn threads() -> usize {
     #[cfg(feature = "parallel")]
     return rayon::current_num_threads().max(1);
     #[cfg(not(feature = "parallel"))]
     1
+}
+
+/// Most memory the frames drawn at once may take, in bytes.
+const FLIGHT_BUDGET: u64 = 64 << 20;
+
+/// How many frames are drawn at once: one per thread, but no more than fit
+/// in [`FLIGHT_BUDGET`], and at least one. Each frame in flight holds its
+/// picture layer (RGBA, `area` square) and its composed frame (RGBA, `side`
+/// square) with one palette index per pixel.
+fn frames_in_flight(threads: usize, side: u32, area: u32) -> usize {
+    let frame = 4 * u64::from(area).pow(2) + 5 * u64::from(side).pow(2);
+    (FLIGHT_BUDGET / frame).clamp(1, threads as u64) as usize
 }
 
 /// A local palette for one frame, writing each pixel's palette index into
@@ -228,4 +242,25 @@ fn quantize(img: &Image, style: &Style, mono: bool, indices: &mut Vec<u8>) -> Ve
         p => nq.index_of(&p) as u8,
     }));
     palette
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frames_in_flight_fit_the_budget() {
+        // (threads, side, code area) -> frames drawn at once
+        let cases = [
+            ((11, 296, 232), 11),  // default size: one per thread
+            ((6, 1184, 928), 6),   // 1184 px on a 6-core phone: still one per thread
+            ((11, 1696, 1440), 2), // 23 MB frames
+            ((11, 1952, 1696), 2), // 31 MB frames
+            ((11, 6688, 5664), 1), // 352 MB frames: never fewer than one
+            ((1, 1952, 1696), 1),  // one thread
+        ];
+        for ((threads, side, area), want) in cases {
+            assert_eq!(frames_in_flight(threads, side, area), want, "{side} px");
+        }
+    }
 }
