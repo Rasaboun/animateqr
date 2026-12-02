@@ -34,13 +34,9 @@ pub(crate) fn composite_over(img: &mut Image, background: Rgba) {
 pub(crate) trait Pixels: Sync {
     fn width(&self) -> u32;
     fn height(&self) -> u32;
-    fn pixel(&self, x: u32, y: u32) -> Rgba;
-    /// Row `y` as RGBA bytes into `out` (exactly `width × 4` long).
-    fn read_row(&self, y: u32, out: &mut [u8]) {
-        for (x, px) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            *px = self.pixel(x as u32, y);
-        }
-    }
+    /// Row `y` as RGBA bytes, `width × 4` long: borrowed in place when it
+    /// needs no change, else built in `buf`.
+    fn row<'a>(&'a self, y: u32, buf: &'a mut Vec<u8>) -> &'a [u8];
 }
 
 impl Pixels for Image {
@@ -50,12 +46,9 @@ impl Pixels for Image {
     fn height(&self) -> u32 {
         Image::height(self)
     }
-    fn pixel(&self, x: u32, y: u32) -> Rgba {
-        Image::pixel(self, x, y)
-    }
-    fn read_row(&self, y: u32, out: &mut [u8]) {
-        let len = out.len();
-        out.copy_from_slice(&self.pixels()[y as usize * len..(y as usize + 1) * len]);
+    fn row<'a>(&'a self, y: u32, _: &'a mut Vec<u8>) -> &'a [u8] {
+        let len = self.width() as usize * 4;
+        &self.pixels()[y as usize * len..(y as usize + 1) * len]
     }
 }
 
@@ -99,19 +92,25 @@ impl Pixels for Source<'_> {
     fn height(&self) -> u32 {
         self.height
     }
-    fn pixel(&self, x: u32, y: u32) -> Rgba {
-        over(self.img.pixel(self.x0 + x, self.y0 + y), self.background)
-    }
-    fn read_row(&self, y: u32, out: &mut [u8]) {
+    fn row<'a>(&'a self, y: u32, buf: &'a mut Vec<u8>) -> &'a [u8] {
         let start = ((self.y0 + y) as usize * self.img.width() as usize + self.x0 as usize) * 4;
-        out.copy_from_slice(&self.img.pixels()[start..start + out.len()]);
-        let pixels = out.as_chunks_mut::<4>().0;
+        let window = &self.img.pixels()[start..start + self.width as usize * 4];
         // a branch-free AND over the row's alphas: cheap enough to run per row
-        if pixels.iter().fold(255, |all, p| all & p[3]) != 255 {
-            for px in pixels {
-                *px = over(*px, self.background);
-            }
+        if window
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .fold(255, |all, p| all & p[3])
+            == 255
+        {
+            return window;
         }
+        buf.clear();
+        buf.extend_from_slice(window);
+        for px in buf.as_chunks_mut::<4>().0 {
+            *px = over(*px, self.background);
+        }
+        buf
     }
 }
 
@@ -121,8 +120,9 @@ fn to_image<S: Pixels>(src: &S, mut out: Vec<u8>) -> Image {
     let row_len = w as usize * 4;
     // every byte is overwritten, so a reused buffer keeps its old contents
     out.resize(row_len * h as usize, 0);
-    for (y, row) in out.chunks_exact_mut(row_len).enumerate() {
-        src.read_row(y as u32, row);
+    let mut buf = Vec::new();
+    for (y, dst) in out.chunks_exact_mut(row_len).enumerate() {
+        dst.copy_from_slice(src.row(y as u32, &mut buf));
     }
     image(w, h, out)
 }
@@ -245,9 +245,10 @@ fn resample_x<S: Pixels>(src: &S, len: u32, mut out: Vec<u8>) -> Image {
         out_len,
         s as usize * 4 * rows as usize,
         |first, block| {
-            let mut row = vec![0; s as usize * 4];
+            // only rows that need blending are built here; opaque ones are borrowed
+            let mut buf = Vec::new();
             for (y, dst) in (first..).zip(block.chunks_exact_mut(out_len)) {
-                src.read_row(y as u32, &mut row);
+                let row = src.row(y as u32, &mut buf);
                 match &spans {
                     Spans::Box(spans) => {
                         for (&(a, b), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
@@ -293,17 +294,22 @@ fn resample_y(src: &Image, len: u32, out: &mut [u8], at: usize, out_stride: usiz
         let dsts = block.chunks_mut(out_stride).map(|d| &mut d[..stride]);
         match &spans {
             Spans::Box(spans) => {
-                let mut sum = vec![0u32; stride];
+                // the sums of up to CHUNK bytes at a time, on the stack
+                const CHUNK: usize = 1024;
+                let mut sums = [0u32; CHUNK];
                 for (&(a, b), dst) in spans[first..].iter().zip(dsts) {
-                    sum.fill(0);
-                    for r in a..b {
-                        for (acc, &v) in sum.iter_mut().zip(row(r)) {
-                            *acc += v as u32;
-                        }
-                    }
                     let n = (b - a) as u32;
-                    for (o, &acc) in dst.iter_mut().zip(&sum) {
-                        *o = ((acc + n / 2) / n) as u8;
+                    for (k, dst) in dst.chunks_mut(CHUNK).enumerate() {
+                        let sum = &mut sums[..dst.len()];
+                        sum.fill(0);
+                        for r in a..b {
+                            for (acc, &v) in sum.iter_mut().zip(&row(r)[k * CHUNK..]) {
+                                *acc += v as u32;
+                            }
+                        }
+                        for (o, &acc) in dst.iter_mut().zip(&*sum) {
+                            *o = ((acc + n / 2) / n) as u8;
+                        }
                     }
                 }
             }
