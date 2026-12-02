@@ -229,9 +229,13 @@ holds the limits:
 - a pushed 1280 × 720 frame allocates under 1.85 MB;
 - a 480 px frame of an input GIF allocates under 1.05 MB.
 
-With `parallel`, frames are drawn in batches of one per thread, so memory grows with the thread
-count; the limits are measured on 4 threads. Speed-ups keep the output bytes identical: the
-shared hash file and the golden files pin them.
+With `parallel`, frames are drawn in batches of one per thread, so peak memory grows by about
+0.7 MB per thread at the default size, while the total allocated barely changes. For 300 pushed
+720p frames the peak is 15 MB on 8 threads (phone class) and 42 MB on 48. The limits above are
+measured on 4 threads. To cap the memory, run the calls inside your own rayon pool
+(`ThreadPool::install`) or set `RAYON_NUM_THREADS`.
+
+Speed-ups keep the output bytes identical: the shared hash file and the golden files pin them.
 
 The CPU path is the reference. A GPU path is added only for a step that misses its pass mark
 after CPU optimisation, it must pass the same scan tests, and it must stay within ±1 per colour
