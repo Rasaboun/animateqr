@@ -23,11 +23,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets {
-        getByName("test").kotlin.srcDir("src/sharedTest/kotlin")
+        getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest") {
-            kotlin.srcDir("src/sharedTest/kotlin")
+            kotlin.directories.add("src/sharedTest/kotlin")
             // tests/cross_platform_hashes.txt and tests/fixtures/ ride along as assets
-            assets.srcDir(repoRoot.resolve("tests"))
+            assets.directories.add(repoRoot.resolve("tests").path)
         }
     }
     testOptions {
@@ -43,7 +43,7 @@ android {
 
 // The licence notices ship inside the AAR's classes.jar, under a path of our
 // own (apps merge every library's META-INF; a generic name could clash).
-val copyNotices by tasks.registering(Copy::class) {
+val copyNotices = tasks.register<Copy>("copyNotices") {
     from(repoRoot.resolve("bindings/THIRD-PARTY-NOTICES"))
     into(layout.projectDirectory.dir("src/main/resources/META-INF/animateqr"))
 }
