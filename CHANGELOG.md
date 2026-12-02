@@ -17,3 +17,4 @@ First release.
 - Same output bytes on every platform for the same version and input pixels.
 - Packages: Rust crate, npm package (WebAssembly), command-line tool, and a Swift package
   (iOS, macOS) and Kotlin library (Android), generated with UniFFI, which replace the C library.
+  The npm, Swift and Android packages ship the licence notices of the code compiled into them.

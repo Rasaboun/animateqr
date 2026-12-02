@@ -1,0 +1,23 @@
+# cargo-about settings for scripts/notices.sh.
+# Licences allowed in what the packages ship (docs/design.md, Licences), in
+# order of preference when a crate offers a choice.
+accepted = ["MIT", "Apache-2.0", "ISC", "Zlib", "BSD-3-Clause", "BSD-2-Clause", "Unicode-3.0"]
+# Build scripts and test-only crates are not shipped.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# UniFFI, which generates the Swift and Kotlin bindings, is the one MPL-2.0
+# exception. A new UniFFI crate fails the check until it is listed here. (The
+# npm run warns that these crates are not in its graph: they are not in it.)
+[uniffi]
+accepted = ["MPL-2.0"]
+[uniffi_core]
+accepted = ["MPL-2.0"]
+[uniffi_internal_macros]
+accepted = ["MPL-2.0"]
+[uniffi_macros]
+accepted = ["MPL-2.0"]
+[uniffi_meta]
+accepted = ["MPL-2.0"]
+[uniffi_pipeline]
+accepted = ["MPL-2.0"]

@@ -212,11 +212,16 @@ This is integer and fixed-point maths only, so results are identical on every pl
 ## Licences
 
 - **animateqr:** `MIT OR Apache-2.0`.
-- **Dependencies:** permissive licences only (MIT, Apache-2.0, BSD, ISC, Zlib), so no GPL, LGPL
-  or AGPL code.
+- **Dependencies:** permissive licences only (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0), so
+  no GPL, LGPL or AGPL code. `scripts/about.toml` enforces this list.
 - **The one exception is UniFFI (MPL-2.0),** for the generated bindings.
 - **JNA** is used under its Apache-2.0 option.
-- **Notices:** `bindings/THIRD-PARTY-NOTICES` ships in the Swift and Android packages.
+- **Notices:** each package ships the licences of the third-party code in it: the Rust crates
+  compiled in (from `Cargo.lock`, for the targets it is built for), with their copyright lines
+  and full licence texts. `bindings/THIRD-PARTY-NOTICES` ships in the Swift and Android
+  packages (with UniFFI and JNA described first), `crates/animateqr-wasm/THIRD-PARTY-NOTICES`
+  in the npm package. `scripts/notices.sh` writes both with cargo-about, from the crates'
+  own licence files only (offline), and CI fails when either is out of date.
 
 ## Testing
 

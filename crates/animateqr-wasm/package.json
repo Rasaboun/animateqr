@@ -11,7 +11,7 @@
   "main": "./node/animateqr_wasm.js",
   "module": "./web/animateqr_wasm.js",
   "types": "./node/animateqr_wasm.d.ts",
-  "files": ["web/", "node/", "LICENSE-MIT", "LICENSE-APACHE"],
+  "files": ["web/", "node/", "LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY-NOTICES"],
   "exports": {
     ".": {
       "node": {

@@ -210,6 +210,10 @@ allocation. The core crate has no `unsafe` code.
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
 [MIT license](LICENSE-MIT), at your option.
 
-The Swift package and the Android library also contain code from UniFFI, the tool that
-generates the bindings, under the Mozilla Public License 2.0. The Android library needs JNA,
-which animateqr uses under the Apache License 2.0. See `bindings/THIRD-PARTY-NOTICES`.
+The packages also contain code from other projects, each under its own licence; every
+package ships their notices. The Swift package and the Android library contain code from
+UniFFI, the tool that generates the bindings, under the Mozilla Public License 2.0, and the
+Android library needs JNA, which animateqr uses under the Apache License 2.0. All other
+compiled-in code is under permissive licences (MIT, Apache-2.0, ISC, Zlib, Unicode-3.0). See
+`bindings/THIRD-PARTY-NOTICES` (Swift and Android) and
+`crates/animateqr-wasm/THIRD-PARTY-NOTICES` (npm).
