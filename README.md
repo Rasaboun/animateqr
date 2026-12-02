@@ -154,7 +154,9 @@ the module shows the picture. `dot_ratio` sets the dot's width as a share of the
 - The dot is a whole number of pixels and always exactly centred: the smallest size at least
   `module_px × dot_ratio` wide (within a thousandth of a pixel, to absorb float error) that
   leaves equal margins. So it is even in an even module (an 8 px module allows 2, 4, 6 or 8 px
-  dots) and odd in an odd one, and can be up to 2 px wider than the product.
+  dots) and odd in an odd one, and can be up to 2 px wider than the product. Nearby ratios
+  often draw the same dot: in an 8 px module, every ratio above 0.25 and up to 0.5 draws the
+  default 4 px dot, so a dot-size slider moves in steps of 2 px.
 
   | Module size (px) | 8 | 9 | 10 | 11 | 12 | 16 | 32 |
   |---|---|---|---|---|---|---|---|
