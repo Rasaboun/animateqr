@@ -1,6 +1,6 @@
 use crate::image::{Image, Rgba};
 use crate::style::{ArtOptions, ColorMode};
-use crate::transform::{adjust, fit_into, to_mono};
+use crate::transform::{adjust, fit_into, mix, to_mono};
 use crate::{Code, ModuleRole, Picture, Result, Style};
 
 /// Draws codes. CPU only for now; later versions may pick a GPU when one
@@ -66,9 +66,16 @@ pub(crate) fn compose_into(
     layer: &Image,
     out: &mut Image,
 ) {
-    let px = style.module_px;
-    let dot = art.dot_px(px);
-    let dot_range = (px - dot) / 2..(px - dot) / 2 + dot;
+    let px = style.module_px as usize;
+    let weights = art.dot_weights(style.module_px);
+    // the dot's rows and columns: outside lo..hi every weight is 0 (the dot is a centred square)
+    let lo = ((px as f64 - art.dot_width(style.module_px)) / 2.0).floor() as usize;
+    let hi = px - lo;
+    let (qz, lw, ow) = (
+        style.quiet_zone as usize,
+        layer.width() as usize,
+        out.width() as usize,
+    );
     for y in 0..code.size() {
         for x in 0..code.size() {
             let qr = if code.is_dark(x, y) {
@@ -80,18 +87,23 @@ pub(crate) fn compose_into(
                 paint_module(out, style, x, y, qr);
                 continue;
             }
-            let (x0, y0) = (
-                (x as u32 + style.quiet_zone) * px,
-                (y as u32 + style.quiet_zone) * px,
-            );
+            let (src, dst) = (layer.pixels(), out.pixels_mut());
             for sy in 0..px {
-                for sx in 0..px {
-                    let c = if dot_range.contains(&sx) && dot_range.contains(&sy) {
-                        qr
-                    } else {
-                        layer.pixel(x as u32 * px + sx, y as u32 * px + sy)
+                let o = (((y + qz) * px + sy) * ow + (x + qz) * px) * 4;
+                let l = ((y * px + sy) * lw + x * px) * 4;
+                let (row, pic) = (&mut dst[o..o + px * 4], &src[l..l + px * 4]);
+                if !(lo..hi).contains(&sy) {
+                    row.copy_from_slice(pic);
+                    continue;
+                }
+                row[..lo * 4].copy_from_slice(&pic[..lo * 4]);
+                row[hi * 4..].copy_from_slice(&pic[hi * 4..]);
+                for sx in lo..hi {
+                    let c = match weights[sy * px + sx] {
+                        255 => qr,
+                        w => mix(pic[sx * 4..sx * 4 + 4].try_into().unwrap(), qr, w),
                     };
-                    out.set_pixel(x0 + sx, y0 + sy, c);
+                    row[sx * 4..sx * 4 + 4].copy_from_slice(&c);
                 }
             }
         }

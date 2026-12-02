@@ -147,27 +147,29 @@ warning and exits with code 2.
 
 Each data module of an art code keeps a square dot of true QR colour in its middle; the rest of
 the module shows the picture. `dot_ratio` sets the dot's width as a share of the module: 0.2 to
-1.0, default 0.5. It is `dotRatio` in JavaScript, Swift and Kotlin and `--dot-ratio` in the CLI.
+1.0, default 0.55. It is `dotRatio` in JavaScript, Swift and Kotlin and `--dot-ratio` in the CLI.
 
 - Smaller dots show more of the picture. Larger dots keep the code readable when it is small,
-  far away or blurred. At 1.0 the art code is the plain code.
-- The dot is a whole number of pixels and always exactly centred: the smallest size at least
-  `module_px × dot_ratio` wide (within a thousandth of a pixel, to absorb float error) that
-  leaves equal margins. So it is even in an even module (an 8 px module allows 2, 4, 6 or 8 px
-  dots) and odd in an odd one, and can be up to 2 px wider than the product. Nearby ratios
-  often draw the same dot: in an 8 px module, every ratio above 0.25 and up to 0.5 draws the
-  default 4 px dot, so a dot-size slider moves in steps of 2 px.
+  far away or blurred.
+- **In colour** the dot is exactly `module_px × dot_ratio` wide and always centred. Pixels on
+  its edge that it only partly covers mix the QR colour and the picture by the share covered,
+  so every change of `dot_ratio` changes the code. At the default 8 px module, 0.55 draws a
+  4.4 px dot: 4 px of QR colour with a faint edge. Only 1.0 gives the plain code.
+- **In mono** the code keeps its two colours, so the dot is whole pixels: the centred size
+  nearest to `module_px × dot_ratio`, ties going to the larger dot. It is even in an even module
+  and odd in an odd one, so a mono dot moves in steps of 2 px. In an 8 px module it can only be
+  2, 4, 6 or 8 px, and from 0.875 up it fills the module: the plain code.
 
   | Module size (px) | 8 | 9 | 10 | 11 | 12 | 16 | 32 |
   |---|---|---|---|---|---|---|---|
-  | Dot at the default 0.5 (px) | 4 | 5 | 6 | 7 | 6 | 8 | 16 |
+  | Colour dot at the default 0.55 (px) | 4.4 | 4.95 | 5.5 | 6.05 | 6.6 | 8.8 | 17.6 |
+  | Mono dot at the default 0.55 (px) | 4 | 5 | 6 | 7 | 6 | 8 | 18 |
 
-  So the default dot is exactly half the module when the module size is a multiple of 4 (8, 12,
-  16…). Other sizes round it up to about 0.52 to 0.64 of the module; for the lightest look, use
-  a multiple of 4.
-
-- The default passes the scan stress tests at every module size. Below 0.5 some sizes fail, so
-  run `check()` on those codes. See `docs/tuning.md`.
+- SVG output draws the same dots as vector squares. Colour dot edges that fall between pixels
+  are drawn smooth, like the blended pixels of the raster output.
+- The default passes the scan stress tests at every module size, in colour and mono. Below
+  0.55 some sizes fail (0.5 fails at 9 and 10 px), so run `check()` on those codes. See
+  `docs/tuning.md`.
 
 ## What the scan check promises
 
@@ -188,7 +190,7 @@ tells you when this or the 20% rule is why a check failed. For the widest suppor
 darker dark colour.
 
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
-size or lighting. Smaller dots than the default (`dot_ratio` below 0.5) look more like the
+size or lighting. Smaller dots than the default (`dot_ratio` below 0.55) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.
 
 ## Same output everywhere

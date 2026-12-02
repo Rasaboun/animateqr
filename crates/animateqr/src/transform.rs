@@ -20,6 +20,13 @@ pub(crate) fn over(p: Rgba, background: Rgba) -> Rgba {
     [c(0), c(1), c(2), ((d + 127) / 255) as u8]
 }
 
+/// `top` laid over `under` with weight `w` out of 255, every channel rounded:
+/// 0 gives `under`, 255 gives `top`.
+pub(crate) fn mix(under: Rgba, top: Rgba, w: u8) -> Rgba {
+    let w = w as u32;
+    std::array::from_fn(|i| ((under[i] as u32 * (255 - w) + top[i] as u32 * w + 127) / 255) as u8)
+}
+
 /// Lays every pixel of `img` over `background`.
 #[cfg(test)]
 pub(crate) fn composite_over(img: &mut Image, background: Rgba) {

@@ -67,6 +67,10 @@ impl Image {
         self.pixels.copy_from_slice(&other.pixels);
     }
 
+    pub(crate) fn pixels_mut(&mut self) -> &mut [u8] {
+        &mut self.pixels
+    }
+
     pub(crate) fn set_pixel(&mut self, x: u32, y: u32, c: Rgba) {
         let i = self.index(x, y);
         self.pixels[i..i + 4].copy_from_slice(&c);

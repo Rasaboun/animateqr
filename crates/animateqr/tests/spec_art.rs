@@ -61,14 +61,34 @@ fn noise_for(code: &Code, s: &Style) -> Picture {
     })
 }
 
-/// Dot side and offset in pixels, from docs/design.md (Art codes): the
-/// smallest side of at least module_px * dot_ratio pixels (to a thousandth of
-/// a pixel) that leaves equal margins, so offset = (module_px - side) / 2 exactly.
+/// Mono dot side and offset in pixels, from docs/design.md (Art codes): the
+/// whole-pixel size with equal margins nearest to module_px * dot_ratio, ties
+/// going to the larger dot (a margin within a thousandth of a pixel of a half
+/// counts as the half), so offset = (module_px - side) / 2 exactly.
+/// Also the colour dot whenever its edges fall on whole pixels.
 fn dot(px: u32, ratio: f32) -> (u32, u32) {
-    let at_least = ((px as f64 * ratio as f64 - 1e-3).ceil() as u32).clamp(1, px);
-    let side = at_least + (px - at_least) % 2;
-    assert_eq!((px - side) % 2, 0);
-    (side, (px - side) / 2)
+    let margin = px as f64 * (1.0 - ratio as f64) / 2.0;
+    let off = (margin - 0.5 - 1e-3).ceil().max(0.0) as u32;
+    (px - 2 * off, off)
+}
+
+/// Share of pixel `s` (0..module_px) of a module, along one axis, that a
+/// colour dot covers, from docs/design.md (Art codes): the dot is exactly
+/// module_px * dot_ratio wide, centred.
+fn cover(px: u32, ratio: f32, s: u32) -> f64 {
+    let w = px as f64 * ratio as f64;
+    let lo = (px as f64 - w) / 2.0;
+    ((s as f64 + 1.0).min(lo + w) - (s as f64).max(lo)).clamp(0.0, 1.0)
+}
+
+/// Weight of the QR colour in pixel (sx, sy) of a colour module, out of 255.
+fn weight(px: u32, ratio: f32, sx: u32, sy: u32) -> u32 {
+    (cover(px, ratio, sx) * cover(px, ratio, sy) * 255.0).round() as u32
+}
+
+/// `qr` laid over `pic` with weight `w` out of 255, every channel rounded.
+fn mix(pic: Rgba, qr: Rgba, w: u32) -> Rgba {
+    std::array::from_fn(|i| ((pic[i] as u32 * (255 - w) + qr[i] as u32 * w + 127) / 255) as u8)
 }
 
 /// What an output pixel belongs to.
@@ -76,24 +96,34 @@ fn dot(px: u32, ratio: f32) -> (u32, u32) {
 enum Spot {
     /// Quiet zone or a function module: drawn as in the plain code.
     Fixed,
-    /// The dot in the middle of a data module.
-    Dot,
+    /// Fully inside the dot of a data module, at this position in the code area.
+    Dot(u32, u32),
+    /// Partly inside a colour dot: QR colour and picture mixed with this
+    /// weight of QR colour, out of 255.
+    Edge(u32, u32, u32),
     /// The rest of a data module, at this position in the code area.
     Picture(u32, u32),
 }
 
-fn spot(code: &Code, s: &Style, (side, off): (u32, u32), x: u32, y: u32) -> Spot {
+fn spot(code: &Code, s: &Style, a: &ArtOptions, x: u32, y: u32) -> Spot {
     let (px, qz) = (s.module_px, s.quiet_zone);
     let size = code.size() as u32;
     let (mx, my) = ((x / px).wrapping_sub(qz), (y / px).wrapping_sub(qz));
     if mx >= size || my >= size || code.role(mx as usize, my as usize) == ModuleRole::Function {
         return Spot::Fixed;
     }
-    let inside = |v: u32| (off..off + side).contains(&(v % px));
-    if inside(x) && inside(y) {
-        Spot::Dot
+    let (cx, cy) = (x - qz * px, y - qz * px);
+    let w = if a.color == ColorMode::Mono {
+        let (side, off) = dot(px, a.dot_ratio);
+        let inside = |v: u32| (off..off + side).contains(&(v % px));
+        if inside(x) && inside(y) { 255 } else { 0 }
     } else {
-        Spot::Picture(x - qz * px, y - qz * px)
+        weight(px, a.dot_ratio, x % px, y % px)
+    };
+    match w {
+        255 => Spot::Dot(cx, cy),
+        0 => Spot::Picture(cx, cy),
+        w => Spot::Edge(cx, cy, w),
     }
 }
 
@@ -111,10 +141,9 @@ fn each_pixel(
 ) {
     let basic = Renderer::cpu().render(code, s).unwrap();
     assert_eq!((img.width(), img.height()), (basic.width(), basic.height()));
-    let d = dot(s.module_px, a.dot_ratio);
     for y in 0..img.height() {
         for x in 0..img.width() {
-            check(img.pixel(x, y), basic.pixel(x, y), spot(code, s, d, x, y));
+            check(img.pixel(x, y), basic.pixel(x, y), spot(code, s, a, x, y));
         }
     }
 }
@@ -159,50 +188,67 @@ fn function_modules_and_quiet_zone_match_basic_render() {
     }
 }
 
-// The default dot is half the module wide (docs/design.md, Art codes).
+// The default dot is 0.55 of the module wide (docs/design.md, Art codes): the
+// smallest round ratio whose blended colour dots pass the scan stress tests at
+// every module size, with margin (docs/tuning.md).
 #[test]
-fn default_dot_is_half_the_module() {
-    assert_eq!(ArtOptions::default().dot_ratio, 0.5);
+fn default_dot_ratio_is_0_55() {
+    assert_eq!(ArtOptions::default().dot_ratio, 0.55);
 }
 
-// Each data module has a dot of exactly the spec's size and place, in the module's QR colour.
-// Every other pixel of the module shows the picture.
+// In colour, each data module has a dot exactly module_px * dot_ratio wide,
+// centred, in the module's QR colour. Pixels the dot covers only in part mix
+// the QR colour and the picture by the share covered; the rest of the module
+// shows the picture.
 #[test]
-fn dots_have_spec_size_position_and_colour() {
-    // (module_px, dot_ratio, dot side, offset), worked by hand:
-    let hand = [
-        (8, 0.5, 4, 2),     // the default: 4, margins 2 and 2
-        (8, 0.6, 6, 1),     // 4.8 -> 5 leaves 3 (odd) -> 6
-        (10, 0.6, 6, 2),    // 6 exactly
-        (25, 0.6, 15, 5),   // 15.000001 in f32: the tolerance keeps it 15, not 16 -> 17
-        (20, 0.2005, 6, 7), // 4.01 is past the tolerance: 5 leaves 15 -> 6
-        (10, 0.25, 4, 3),   // 2.5 -> 3 leaves 7 -> 4
-        (9, 0.5, 5, 2),     // 4.5 -> 5 leaves 4
-        (8, 0.2, 2, 3),     // 1.6 -> 2 leaves 6
-        (12, 0.75, 10, 1),  // 9 leaves 3 -> 10
-        (11, 0.3, 5, 3),    // 3.3 -> 4 leaves 7 -> 5
-        (16, 0.35, 6, 5),   // 5.6 -> 6 leaves 10
-        (8, 0.85, 8, 0),    // 6.8 -> 7 leaves 1 -> the whole module
-        (32, 1.0, 32, 0),   // whole module
+fn colour_dots_are_exactly_dot_ratio_wide_with_blended_edges() {
+    // (module_px, dot_ratio, share of each pixel covered), worked by hand:
+    let full = |n: usize| vec![1.0; n];
+    let hand: Vec<(u32, f32, Vec<f64>)> = vec![
+        (8, 0.5, vec![0., 0., 1., 1., 1., 1., 0., 0.]), // the default: 4 px exactly
+        (10, 0.5, vec![0., 0., 0.5, 1., 1., 1., 1., 0.5, 0., 0.]), // 5 px, 2.5 px margins
+        (9, 0.5, vec![0., 0., 0.75, 1., 1., 1., 0.75, 0., 0.]), // 4.5 px, 2.25 px margins
+        (8, 0.3, vec![0., 0., 0.2, 1., 1., 0.2, 0., 0.]), // 2.4 px
+        (8, 0.2, vec![0., 0., 0., 0.8, 0.8, 0., 0., 0.]), // 1.6 px
+        (8, 0.85, vec![0.4, 1., 1., 1., 1., 1., 1., 0.4]), // 6.8 px
+        // 15.000001 px in f32: the extra millionth weighs nothing
+        (25, 0.6, [vec![0.; 5], full(15), vec![0.; 5]].concat()),
+        (32, 1.0, full(32)),
     ];
+    for (px, ratio, shares) in &hand {
+        for (s, share) in shares.iter().enumerate() {
+            let got = cover(*px, *ratio, s as u32);
+            assert!(
+                (got - share).abs() < 1e-6,
+                "{px} px x {ratio}, pixel {s}: {got}"
+            );
+        }
+    }
     // plus every module size with two ratios k/32 (exact in binary), every k
-    // in 7..=32 used twice. Their expected side is integer arithmetic, not
-    // the float formula: ceil(px * k / 32), plus one if that leaves an odd margin.
-    let grid = (8..=32u32).flat_map(|px| {
-        [px - 1, 40 - px].map(|k| {
-            let at_least = (px * k).div_ceil(32);
-            let side = at_least + (px - at_least) % 2;
-            (px, k as f32 / 32.0, side, (px - side) / 2)
-        })
-    });
-    let cases: Vec<(u32, f32)> = hand
-        .into_iter()
-        .chain(grid)
-        .map(|(px, ratio, side, off)| {
-            // the helper every pixel check below relies on must agree
-            assert_eq!(dot(px, ratio), (side, off), "{px} px x {ratio}");
+    // in 7..=32 used twice. Their weights are integer arithmetic, not the
+    // float formula: in 1/64 px the dot spans 32 px - px k to 32 px + px k.
+    let grid: Vec<(u32, f32)> = (8..=32u32)
+        .flat_map(|px| [px - 1, 40 - px].map(|k| (px, k)))
+        .map(|(px, k)| {
+            let c64 = |s: u32| {
+                (64 * (s + 1))
+                    .min(32 * px + px * k)
+                    .saturating_sub((64 * s).max(32 * px - px * k))
+            };
+            let ratio = k as f32 / 32.0;
+            for sy in 0..px {
+                for sx in 0..px {
+                    let want = (c64(sx) * c64(sy) * 255 + 2048) / 4096;
+                    assert_eq!(weight(px, ratio, sx, sy), want, "{px} px x {k}/32");
+                }
+            }
             (px, ratio)
         })
+        .collect();
+    let cases: Vec<(u32, f32)> = hand
+        .iter()
+        .map(|(px, r, _)| (*px, *r))
+        .chain(grid)
         .collect();
 
     let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
@@ -220,6 +266,81 @@ fn dots_have_spec_size_position_and_colour() {
                     // code-area size, so no resize blurs the fill
                     let side = code.size() as u32 * px;
                     let pic = &picture(side, side, |_, _| fill);
+                    let img = render(code, &s, pic, &a);
+                    let mut data = 0;
+                    each_pixel(code, &s, &a, &img, |got, want, spot| {
+                        if let Spot::Picture(x, y) | Spot::Dot(x, y) | Spot::Edge(x, y, _) = spot {
+                            let w = weight(px, ratio, x % px, y % px);
+                            assert_eq!(got, mix(fill, want, w), "{px} px x {ratio}");
+                            data += 1;
+                        }
+                    });
+                    assert!(data > 0);
+                }
+            });
+        }
+    });
+}
+
+// In mono, each data module has a dot of whole pixels: the mono dot rule's
+// size and place, in the module's QR colour, so the code keeps its two colours.
+// Every other pixel of the module shows the picture.
+#[test]
+fn mono_dots_are_whole_pixels_with_equal_margins() {
+    // (module_px, dot_ratio, dot side, offset), worked by hand:
+    let hand = [
+        (8, 0.55, 4, 2),   // the default: 4.4 -> 4, margins 2 and 2
+        (8, 0.5, 4, 2),    // 4 exactly
+        (8, 0.6, 4, 2),    // 4.8 is nearer 4 than 6
+        (8, 0.65, 6, 1),   // 5.2 is nearer 6 than 4
+        (10, 0.5, 6, 2),   // 5 is as near 4 as 6: the larger
+        (10, 0.7, 8, 1),   // 6.9999999 in f32 counts as the tie 7: the larger, 8
+        (20, 0.55, 12, 4), // 11.0000002 in f32: the tie 11 -> 12
+        (25, 0.6, 15, 5),  // 15.000001 in f32 -> 15
+        (9, 0.5, 5, 2),    // 4.5 -> 5 (odd sizes in an odd module)
+        (8, 0.2, 2, 3),    // 1.6 -> 2
+        (12, 0.75, 10, 1), // 9 is as near 8 as 10: the larger
+        (11, 0.3, 3, 4),   // 3.3 -> 3
+        (16, 0.35, 6, 5),  // 5.6 -> 6
+        (8, 0.85, 6, 1),   // 6.8 -> 6
+        (8, 0.95, 8, 0),   // 7.6 -> the whole module
+        (32, 1.0, 32, 0),  // whole module
+    ];
+    // plus every module size with two ratios k/32 (exact in binary), every k
+    // in 7..=32 used twice. Their expected margin is integer arithmetic, not
+    // the float formula: px (32 - k) / 64 rounded to the nearest whole pixel,
+    // halves down.
+    let grid = (8..=32u32).flat_map(|px| {
+        [px - 1, 40 - px].map(|k| {
+            let off = (px * (32 - k)).saturating_sub(32).div_ceil(64);
+            (px, k as f32 / 32.0, px - 2 * off, off)
+        })
+    });
+    let cases: Vec<(u32, f32)> = hand
+        .into_iter()
+        .chain(grid)
+        .map(|(px, ratio, side, off)| {
+            // the helper every pixel check below relies on must agree
+            assert_eq!(dot(px, ratio), (side, off), "{px} px x {ratio}");
+            (px, ratio)
+        })
+        .collect();
+
+    let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+    std::thread::scope(|t| {
+        for chunk in cases.chunks(cases.len().div_ceil(4)) {
+            let code = &code;
+            t.spawn(move || {
+                for &(px, ratio) in chunk {
+                    let mut s = style();
+                    s.module_px = px;
+                    s.quiet_zone = 4;
+                    let mut a = ArtOptions::default();
+                    a.color = ColorMode::Mono;
+                    a.dot_ratio = ratio;
+                    // white turns light in mono, so the dot shows on dark and light modules alike
+                    let side = code.size() as u32 * px;
+                    let pic = &picture(side, side, |_, _| [255; 4]);
                     let mut dots = 0;
                     each_pixel(
                         code,
@@ -227,13 +348,14 @@ fn dots_have_spec_size_position_and_colour() {
                         &a,
                         &render(code, &s, pic, &a),
                         |got, want, spot| match spot {
-                            Spot::Dot => {
+                            Spot::Dot(..) => {
                                 assert_eq!(got, want, "{px} px x {ratio}: dot pixel");
                                 dots += 1;
                             }
                             Spot::Picture(..) => {
-                                assert_eq!(got, fill, "{px} px x {ratio}: around the dot")
+                                assert_eq!(got, s.light, "{px} px x {ratio}: around the dot")
                             }
+                            Spot::Edge(..) => panic!("mono pixels are never mixed"),
                             Spot::Fixed => {}
                         },
                     );
@@ -277,7 +399,8 @@ fn unadjusted_picture_shows_through_unchanged() {
                     assert_eq!(got, pic.as_image().pixel(x, y), "code-area pixel ({x},{y})");
                     shown += 1;
                 }
-                Spot::Dot => assert_eq!(got, want),
+                Spot::Edge(x, y, w) => assert_eq!(got, mix(pic.as_image().pixel(x, y), want, w)),
+                Spot::Dot(..) => assert_eq!(got, want),
                 Spot::Fixed => {}
             },
         );
@@ -337,10 +460,9 @@ fn picture_changes_only_picture_pixels_and_both_scan() {
     let one = render(&code, &s, &pictures[0].1, &a); // dark photo
     let two = render(&code, &s, &pictures[1].1, &a); // light photo
     let (mut picture_px, mut differ) = (0, 0);
-    let d = dot(s.module_px, a.dot_ratio);
     for y in 0..one.height() {
         for x in 0..one.width() {
-            if let Spot::Picture(..) = spot(&code, &s, d, x, y) {
+            if let Spot::Picture(..) | Spot::Edge(..) = spot(&code, &s, &a, x, y) {
                 picture_px += 1;
                 differ += (one.pixel(x, y) != two.pixel(x, y)) as u32;
             } else {

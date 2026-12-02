@@ -249,7 +249,7 @@ fn cases() -> Vec<Case> {
             |o| art(o).color = Some(ColorMode::Mono),
             |e| e.art.color = CoreColor::Mono,
         ),
-        // 0.25 x 8 px = 2 px dots instead of the default 0.5 x 8 = 4 px
+        // 0.25 x 8 px = 2 px dots instead of the default 0.55 x 8 = 4.4 px
         c(
             "art_dot_ratio",
             ArtPng,

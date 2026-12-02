@@ -98,19 +98,22 @@ pub struct ArtOptions {
     pub brightness: f32,
     pub color: ColorMode,
     /// Width of the dot of true QR colour in the middle of each data module,
-    /// as a share of the module width: 0.2..=1.0, default 0.5.
+    /// as a share of the module width: 0.2..=1.0, default 0.55.
     ///
     /// Smaller dots show more of the picture; larger dots still scan when the
-    /// code is small, far away or blurred. The dot is a whole number of
-    /// pixels: the smallest size at least `module_px × dot_ratio` wide (within
-    /// a thousandth of a pixel) that leaves equal margins on every side, so it can be up to 2 px wider than
-    /// that product. With the default it is exactly half the module when
-    /// `module_px` is a multiple of 4 (4 px in 8, 6 px in 12, 8 px in 16) and
-    /// rounds up to about 0.52 to 0.64 of it otherwise (6 px in 10, 7 px in 11).
+    /// code is small, far away or blurred. The dot is always centred.
+    ///
+    /// In colour it is exactly `module_px × dot_ratio` wide: pixels on its
+    /// edge that it only partly covers mix the QR colour and the picture by the
+    /// share covered, so every ratio draws a different code (4.4 px in an 8 px
+    /// module at the default). In mono the code keeps its two colours, so the
+    /// dot is whole pixels: the centred size nearest to `module_px ×
+    /// dot_ratio`, ties going to the larger dot (2, 4, 6 or 8 px in an 8 px
+    /// module).
     ///
     /// The default passes the scan stress tests at every module size; smaller
-    /// ratios fail them at some sizes, so run `check()` on codes drawn with
-    /// less than 0.5 (see `docs/tuning.md`).
+    /// ratios fail them at some sizes (0.5 at 9 and 10 px), so run `check()` on
+    /// codes drawn with less than 0.55 (see `docs/tuning.md`).
     pub dot_ratio: f32,
 }
 
@@ -121,7 +124,7 @@ impl Default for ArtOptions {
             contrast: 1.0,
             brightness: 1.0,
             color: ColorMode::Color,
-            dot_ratio: 0.5,
+            dot_ratio: 0.55,
         }
     }
 }
@@ -143,12 +146,37 @@ impl ArtOptions {
         Ok(())
     }
 
-    /// Dot side in pixels for modules of `module_px`: the smallest side of at
-    /// least `module_px × dot_ratio` whose margins are equal. The thousandth
-    /// of a pixel absorbs float error (25 × 0.6 is 15.000001 in f32).
-    pub(crate) fn dot_px(&self, module_px: u32) -> u32 {
-        let at_least =
-            ((module_px as f32 * self.dot_ratio - 1e-3).ceil() as u32).clamp(1, module_px);
-        at_least + (module_px - at_least) % 2
+    /// Mono dot side in pixels for modules of `module_px`: the whole-pixel
+    /// size with equal margins nearest to `module_px × dot_ratio`, ties going
+    /// to the larger dot. A margin within a thousandth of a pixel of a half
+    /// counts as the half (0.7 is 0.69999999 in f32).
+    fn dot_px(&self, module_px: u32) -> u32 {
+        let margin = (module_px as f64 * (1.0 - self.dot_ratio as f64)) / 2.0;
+        module_px - 2 * ((margin - 0.5 - 1e-3).ceil().max(0.0) as u32)
+    }
+
+    /// Dot width in pixels, centred in modules of `module_px`: exactly
+    /// `module_px × dot_ratio` in colour; whole pixels in mono, so a mono
+    /// code keeps its two colours.
+    pub(crate) fn dot_width(&self, module_px: u32) -> f64 {
+        match self.color {
+            ColorMode::Color => module_px as f64 * self.dot_ratio as f64,
+            ColorMode::Mono => self.dot_px(module_px) as f64,
+        }
+    }
+
+    /// Weight of the QR colour in each pixel of a data module, row by row,
+    /// out of 255: 255 inside the dot, 0 where the picture shows, and the
+    /// share covered for pixels on the dot's edge.
+    pub(crate) fn dot_weights(&self, module_px: u32) -> Vec<u8> {
+        let w = self.dot_width(module_px);
+        let lo = (module_px as f64 - w) / 2.0;
+        let cover: Vec<f64> = (0..module_px)
+            .map(|s| ((s as f64 + 1.0).min(lo + w) - (s as f64).max(lo)).clamp(0.0, 1.0))
+            .collect();
+        cover
+            .iter()
+            .flat_map(|cy| cover.iter().map(move |cx| (cx * cy * 255.0).round() as u8))
+            .collect()
     }
 }

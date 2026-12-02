@@ -80,3 +80,35 @@ rxing) are never weakened to make a test pass.
   - With the new default, the dot is smaller than before at 8, 12, 13, and 16 px and above
     except 19, and the same as before at 9, 10, 11, 14, 15 and 19 px, where centring rounds it
     back up.
+
+## 2026-12-02: colour dot edges blend with the picture; `dot_ratio` default 0.5 → 0.55
+
+- Why: with whole-pixel centred dots, an 8 px module had only four dot sizes (2, 4, 6, 8 px),
+  so most moves of a dot-size control changed nothing, and from 0.8 up the picture vanished.
+- Change:
+  - In colour, the dot is exactly `module_px × dot_ratio` wide, and pixels on its edge mix the
+    QR colour and the picture by the share the dot covers. Every ratio now draws a different
+    code (0.2 to 1.0 in steps of 0.05 at 8 px, tested).
+  - Mono keeps whole pixels, now the centred size nearest to `module_px × dot_ratio` (ties to
+    the larger dot) instead of the smallest size at least that wide. With the new default its
+    dot is unchanged from 8 to 16 px and 2 px larger at 20, 24, 28 and 32 px.
+- Measured: colour art codes that fail any check, out of 10 per cell (5 fixtures × short/long
+  text, `art_codes_scan` degradations), by `module_px`:
+
+  | dot_ratio (blended edges) | 8 | 9 | 10 | 11 | 12–32 |
+  |---|---|---|---|---|---|
+  | 0.45 | 0 | 3 | 5 | 4 | 0 |
+  | 0.5 (old default) | 0 | 3 | 5 | 0 | 0 |
+  | 0.51 | 0 | 1 | 5 | 0 | 0 |
+  | 0.52 | 0 | 0 | 0 | 0 | 0 |
+  | 0.53, 0.54 | 0 | 0 | 0 | 0 | 0 |
+  | **0.55 (new default)** | 0 | 0 | 0 | 0 | 0 |
+  | 0.6 | 0 | 0 | 0 | 0 | 0 |
+
+  Every failure was rqrr on the half-size copy. With six texts instead of two (versions 1 to
+  5, 30 codes per cell), 0.52, 0.55 and 0.6 still fail none at 8 to 13 px.
+- Result: 0.52 is the smallest ratio measured that passes every size. The edge is sharp (at
+  10 px, 0.51 fails 5 of 10 and 0.52 none), so the default is 0.55, a margin above it. At 8 px
+  that is 4 px of QR colour with a faint edge, close to the old 4 px dot.
+- Side effects: colour codes at the default change bytes at every module size; mono codes at
+  the default keep them from 8 to 16 px.

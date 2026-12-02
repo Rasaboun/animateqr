@@ -10,7 +10,7 @@ pub fn svg(code: &Code, style: &Style) -> Result<String> {
     style.validate()?;
     let mut out = header(code, style);
     let d = runs(code, |x, y| code.is_dark(x, y), style.quiet_zone);
-    path(&mut out, style.dark, &d);
+    path(&mut out, &fill(style.dark), &d);
     out.push_str("</svg>\n");
     Ok(out)
 }
@@ -43,11 +43,16 @@ pub fn svg_art(code: &Code, style: &Style, picture: &Picture, art: &ArtOptions) 
             qz,
         )
     };
-    path(&mut out, style.dark, &function(true));
-    path(&mut out, style.light, &function(false));
+    path(&mut out, &fill(style.dark), &function(true));
+    path(&mut out, &fill(style.light), &function(false));
     let px = style.module_px as f64;
-    let dot = art.dot_px(style.module_px) as f64;
-    let off = ((style.module_px as f64 - dot) / 2.0).floor();
+    let dot = art.dot_width(style.module_px);
+    let off = (px - dot) / 2.0;
+    // edges off the pixel grid are drawn smooth, like the raster's blended edges
+    let smooth = art
+        .dot_weights(style.module_px)
+        .iter()
+        .any(|w| !matches!(w, 0 | 255));
     for dark in [true, false] {
         let mut d = String::new();
         for y in 0..n {
@@ -57,17 +62,28 @@ pub fn svg_art(code: &Code, style: &Style, picture: &Picture, art: &ArtOptions) 
                     let _ = write!(
                         d,
                         "M{} {}h{s}v{s}h-{s}z",
-                        mx + off / px,
-                        my + off / px,
-                        s = dot / px
+                        num(mx + off / px),
+                        num(my + off / px),
+                        s = num(dot / px)
                     );
                 }
             }
         }
-        path(&mut out, if dark { style.dark } else { style.light }, &d);
+        let mut attrs = fill(if dark { style.dark } else { style.light });
+        if smooth {
+            attrs.push_str(r#" shape-rendering="geometricPrecision""#);
+        }
+        path(&mut out, &attrs, &d);
     }
     out.push_str("</svg>\n");
     Ok(out)
+}
+
+/// `v` to 4 decimals, without trailing zeros: a ten-thousandth of a module
+/// is far below a pixel at every module size.
+fn num(v: f64) -> String {
+    let s = format!("{v:.4}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 fn header(code: &Code, style: &Style) -> String {
@@ -110,9 +126,9 @@ fn runs(code: &Code, on: impl Fn(usize, usize) -> bool, qz: u32) -> String {
     d
 }
 
-fn path(out: &mut String, color: Rgba, d: &str) {
+fn path(out: &mut String, attrs: &str, d: &str) {
     if !d.is_empty() {
-        let _ = writeln!(out, "<path{} d=\"{d}\"/>", fill(color));
+        let _ = writeln!(out, "<path{attrs} d=\"{d}\"/>");
     }
 }
 

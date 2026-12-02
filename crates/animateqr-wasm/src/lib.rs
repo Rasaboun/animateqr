@@ -17,8 +17,9 @@ export type Options = {
   dark?: Rgba; light?: Rgba;
   art?: { picture?: Uint8Array; fit?: "contain" | "cover"; contrast?: number; brightness?: number;
     color?: "color" | "mono";
-    /** Dot width as a share of the module, 0.2 to 1.0 (default 0.5), rounded up to whole pixels
-     * with equal margins. Smaller shows more of the picture; larger scans when small or blurred. */
+    /** Dot width as a share of the module, 0.2 to 1.0 (default 0.55). Centred; in colour its edge
+     * pixels blend with the picture, in mono it rounds to whole pixels. Smaller shows more of the
+     * picture; larger scans when small or blurred. */
     dotRatio?: number };
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
   repeat?: number;

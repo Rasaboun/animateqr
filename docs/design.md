@@ -86,14 +86,25 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
    - *function* modules are solid in the QR colour;
    - *data* modules get a centred **dot** in the true QR colour, and the rest of the module
      shows the picture.
-   - The dot side is the smallest whole number of pixels at least `module_px × dot_ratio`
-     (to a thousandth of a pixel) that leaves equal margins: when `module_px − side` would be
-     odd, the side grows by one. The offset is `(module_px − side) / 2`, so the dot sits exactly
-     in the middle, and its size has the parity of the module (2, 4, 6 or 8 px in an 8 px
-     module; 3, 5, 7 or 9 px in a 9 px one).
-   - `dot_ratio` is 0.2 to 1.0, default 0.5: of the ratios measured, the smallest that passes
-     the scan tests at every module size (see [`tuning.md`](tuning.md)). Smaller dots show more of the picture;
-     larger dots keep the code readable when it is small, far away or blurred.
+   - In colour the dot is exactly `module_px × dot_ratio` wide, centred: it spans
+     `(module_px − width) / 2` to `(module_px + width) / 2` on both axes. Each pixel of the
+     module gets the share of it the dot covers on each axis; their product, × 255 and rounded,
+     is the weight of the QR colour in that pixel, mixed with the picture pixel per channel as
+     `(picture × (255 − weight) + qr × weight + 127) / 255`. Weight 255 is the QR colour itself,
+     0 the picture pixel, so a dot whose edges fall on whole pixels has no mixed pixels.
+   - In mono the code keeps its two colours, so the dot is whole pixels: the side with equal
+     margins nearest to `module_px × dot_ratio`, ties going to the larger dot (a margin within a
+     thousandth of a pixel of a half counts as the half). Its size has the parity of the module
+     (2, 4, 6 or 8 px in an 8 px module; 3, 5, 7 or 9 px in a 9 px one) and its offset is
+     `(module_px − side) / 2`.
+   - SVG draws the same dot squares as vectors over the embedded picture, at the same width;
+     when the colour dot's edges fall between pixels, its paths use
+     `shape-rendering="geometricPrecision"` so viewers smooth them like the raster's mixed pixels.
+   - `dot_ratio` is 0.2 to 1.0, default 0.55. Colour dots pass the scan tests at every module
+     size from 0.52 up (0.51 fails at 9 and 10 px); 0.55 keeps a margin above that edge (see
+     [`tuning.md`](tuning.md)). Smaller
+     dots show more of the picture; larger dots keep the code readable when it is small, far
+     away or blurred.
 5. **The quiet zone** stays plain light colour.
 
 **Transparency:**

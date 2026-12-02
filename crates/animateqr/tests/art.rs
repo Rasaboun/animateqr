@@ -48,6 +48,70 @@ fn function_modules_are_solid() {
     }
 }
 
+// 10 px modules at dot_ratio 0.5: the dot is 5 px wide and centred, so it
+// covers pixels 3 to 6 fully and pixels 2 and 7 by half (2.5 px margins).
+// Worked by hand with a red picture: weight 128/255 on the edges, 64/255 in
+// the corners, (picture * (255 - w) + dot * w + 127) / 255 per channel.
+#[test]
+fn soft_dot_edges_blend_dot_and_picture() {
+    let c = hello();
+    let mut s = Style::default();
+    s.module_px = 10;
+    let red = [255, 0, 0, 255];
+    let mut a = ArtOptions::default();
+    a.dot_ratio = 0.5;
+    let img = Renderer::cpu().render_art(&c, &s, &solid(red), &a).unwrap();
+    let at = |mx: usize, my: usize, sx: u32, sy: u32| {
+        img.pixel((mx as u32 + 4) * 10 + sx, (my as u32 + 4) * 10 + sy)
+    };
+    for dark in [true, false] {
+        let (x, y) = (0..c.size())
+            .flat_map(|y| (0..c.size()).map(move |x| (x, y)))
+            .find(|&(x, y)| c.role(x, y) == ModuleRole::Data && c.is_dark(x, y) == dark)
+            .unwrap();
+        let (edge, corner) = if dark {
+            ([127, 0, 0, 255], [191, 0, 0, 255])
+        } else {
+            ([255, 128, 128, 255], [255, 64, 64, 255])
+        };
+        for a in 3..7 {
+            for b in 3..7 {
+                assert_eq!(at(x, y, a, b), qr(&c, x, y), "dark {dark}: core");
+            }
+            for e in [2, 7] {
+                assert_eq!(at(x, y, a, e), edge, "dark {dark}: edge row");
+                assert_eq!(at(x, y, e, a), edge, "dark {dark}: edge column");
+            }
+            for m in [0, 1, 8, 9] {
+                assert_eq!(at(x, y, a, m), red, "dark {dark}: margin");
+            }
+        }
+        for (cx, cy) in [(2, 2), (2, 7), (7, 2), (7, 7)] {
+            assert_eq!(at(x, y, cx, cy), corner, "dark {dark}: corner");
+        }
+    }
+}
+
+// Every 0.05 step of dot_ratio draws a different colour code at the default
+// 8 px module, from 0.2 up to 1.0.
+#[test]
+fn every_dot_ratio_step_changes_a_colour_code() {
+    let c = hello();
+    let codes: Vec<Image> = (0..=16)
+        .map(|k| {
+            let mut a = ArtOptions::default();
+            a.dot_ratio = (20 + 5 * k) as f32 / 100.0;
+            Renderer::cpu()
+                .render_art(&c, &Style::default(), &solid([255, 0, 0, 255]), &a)
+                .unwrap()
+        })
+        .collect();
+    for (k, pair) in codes.windows(2).enumerate() {
+        let (from, to) = (20 + 5 * k, 25 + 5 * k);
+        assert!(pair[0] != pair[1], "0.{from} and 0.{to} draw the same code");
+    }
+}
+
 #[test]
 fn data_modules_show_dot_and_picture() {
     let c = hello();
@@ -60,11 +124,20 @@ fn data_modules_show_dot_and_picture() {
         )
         .unwrap();
     let (x, y) = first_data(&c);
-    // default dot: 8 * 0.5 = 4 px, with equal 2 px margins
+    // default dot: 8 * 0.55 = 4.4 px, centred: pixels 2 to 5 inside, pixels 1
+    // and 6 covered 0.2 each way, so the diagonal corners weigh 0.04 x 255 = 10
     for s in 2..6 {
         assert_eq!(block(&img, x, y, s, s), qr(&c, x, y));
     }
-    for s in [0, 1, 6, 7] {
+    let corner = if c.is_dark(x, y) {
+        [245, 0, 0, 255]
+    } else {
+        [255, 10, 10, 255]
+    };
+    for s in [1, 6] {
+        assert_eq!(block(&img, x, y, s, s), corner);
+    }
+    for s in [0, 7] {
         assert_eq!(block(&img, x, y, s, s), [255, 0, 0, 255]);
     }
 }
