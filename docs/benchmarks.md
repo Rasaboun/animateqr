@@ -100,7 +100,8 @@ threads). Peak is the most memory in use at once; allocated is everything alloca
 
 The GIF being written (about 7 MB for `gif_100x480`) makes up most of the remaining GIF peaks.
 With `parallel`, frames are drawn in batches of one per thread, so those peaks grow with the
-thread count, by about 0.7 MB per thread. For `push_300x720p` the peak is 14.1 MB on 6 threads,
+thread count, by about 0.7 MB per thread at this output size (about 8 bytes per output pixel,
+kept until `finish`). For `push_300x720p` the peak is 14.1 MB on 6 threads,
 15.4 MB on 8 and 42.1 MB on 48 (`RAYON_NUM_THREADS`); the total allocated stays between 147 and
 174 MB.
 

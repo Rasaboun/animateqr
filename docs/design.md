@@ -229,11 +229,16 @@ holds the limits:
 - a pushed 1280 × 720 frame allocates under 1.85 MB;
 - a 480 px frame of an input GIF allocates under 1.05 MB.
 
-With `parallel`, frames are drawn in batches of one per thread, so peak memory grows by about
-0.7 MB per thread at the default size, while the total allocated barely changes. For 300 pushed
-720p frames the peak is 15 MB on 8 threads (phone class) and 42 MB on 48. The limits above are
-measured on 4 threads. To cap the memory, run the calls inside your own rayon pool
-(`ThreadPool::install`) or set `RAYON_NUM_THREADS`.
+A GIF writer keeps its working buffers from its first frame until `finish`: a composed frame,
+its palette indices and a picture layer, about 8 bytes per output pixel. That is about 0.7 MB at
+the default 296 px and about 30 MB for a 1952 px code. With `parallel`, frames are drawn in
+batches of one per thread, so the writer keeps that much per thread, while the total allocated
+barely changes. For 300 pushed 720p frames at the default size, the peak is 15 MB on 8 threads
+(phone class) and 42 MB on 48. Before performance step A, the writer allocated these buffers anew
+for every frame, and with `parallel` it kept each waiting frame at its pushed size (3.7 MB for
+720p). The
+limits above are measured on 4 threads. To cap the memory, run the calls inside your own rayon
+pool (`ThreadPool::install`) or set `RAYON_NUM_THREADS`.
 
 Speed-ups keep the output bytes identical: the shared hash file and the golden files pin them.
 

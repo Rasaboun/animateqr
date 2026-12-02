@@ -16,14 +16,21 @@ pub struct GifOptions {
 
 /// Writes an animated art QR code frame by frame. Frames are drawn and
 /// encoded as they arrive, so memory does not grow with the frame count.
+///
+/// From its first frame until [`GifWriter::finish`], the writer keeps its
+/// working buffers: about 8 bytes per output pixel (about 0.7 MB at the
+/// default 296 px). With the `parallel` feature, frames are drawn in
+/// batches of one per thread and it keeps that much per thread. To cap it,
+/// push from inside your own rayon pool (`ThreadPool::install`) or set
+/// `RAYON_NUM_THREADS`.
 pub struct GifWriter<W: Write> {
     code: Code,
     style: Style,
     art: ArtOptions,
     limits: Limits,
     encoder: gif::Encoder<W>,
-    /// Prepared picture layers (code-area size) waiting to be drawn, one
-    /// batch per thread; a pushed frame is never kept at full size.
+    /// Prepared picture layers (code-area size) waiting to be drawn: a batch
+    /// holds one per thread. A pushed frame is never kept at full size.
     pending: Vec<(Image, u32)>,
     pushed: u32,
     input_pixels: u64,
