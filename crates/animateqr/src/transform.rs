@@ -61,8 +61,8 @@ impl Pixels for Image {
 
 /// A picture as the resize reads it: a window of `img` (the centred square
 /// for `Fit::Cover`), each pixel laid over `background` as it is read, so the
-/// picture is never copied at full size. A fully opaque window skips the
-/// blend, which would change nothing.
+/// picture is never copied at full size. Opaque pixels skip the blend,
+/// which would change nothing.
 pub(crate) struct Source<'a> {
     img: &'a Image,
     x0: u32,
@@ -70,7 +70,6 @@ pub(crate) struct Source<'a> {
     width: u32,
     height: u32,
     background: Rgba,
-    opaque: bool,
 }
 
 impl<'a> Source<'a> {
@@ -82,15 +81,6 @@ impl<'a> Source<'a> {
         height: u32,
         background: Rgba,
     ) -> Self {
-        let stride = img.width() as usize * 4;
-        let opaque = (y0..y0 + height).all(|y| {
-            let row = y as usize * stride + x0 as usize * 4;
-            img.pixels()[row..row + width as usize * 4]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .all(|p| p[3] == 255)
-        });
         Source {
             img,
             x0,
@@ -98,7 +88,6 @@ impl<'a> Source<'a> {
             width,
             height,
             background,
-            opaque,
         }
     }
 }
@@ -111,18 +100,15 @@ impl Pixels for Source<'_> {
         self.height
     }
     fn pixel(&self, x: u32, y: u32) -> Rgba {
-        let p = self.img.pixel(self.x0 + x, self.y0 + y);
-        if self.opaque {
-            p
-        } else {
-            over(p, self.background)
-        }
+        over(self.img.pixel(self.x0 + x, self.y0 + y), self.background)
     }
     fn read_row(&self, y: u32, out: &mut [u8]) {
         let start = ((self.y0 + y) as usize * self.img.width() as usize + self.x0 as usize) * 4;
         out.copy_from_slice(&self.img.pixels()[start..start + out.len()]);
-        if !self.opaque {
-            for px in out.as_chunks_mut::<4>().0 {
+        let pixels = out.as_chunks_mut::<4>().0;
+        // a branch-free AND over the row's alphas: cheap enough to run per row
+        if pixels.iter().fold(255, |all, p| all & p[3]) != 255 {
+            for px in pixels {
                 *px = over(*px, self.background);
             }
         }
