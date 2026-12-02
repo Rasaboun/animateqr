@@ -132,27 +132,32 @@ fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
     Image::from_rgba(width, height, pixels).expect("resize buffers match their sizes")
 }
 
+/// Below this many bytes read, a pass runs on one thread: splitting it
+/// costs more than it saves (unit tests split everything, to test the split).
+#[cfg(feature = "parallel")]
+const MIN_SPLIT_BYTES: usize = if cfg!(test) { 1 } else { 1 << 18 };
+
 /// Runs `f(first_row, rows)` over `out` split into whole rows of `row_len`
-/// bytes (the last row may be shorter): one block per thread with
-/// `parallel`, else one block. Rows are independent, so the bytes match.
-fn by_rows(out: &mut [u8], row_len: usize, f: impl Fn(usize, &mut [u8]) + Sync) {
+/// bytes (the last row may be shorter). With `parallel`, a pass that reads
+/// `work` bytes or more is split into four blocks per thread, so faster
+/// cores can take more of them; otherwise it is one block. Rows are
+/// independent, so the bytes match.
+fn by_rows(out: &mut [u8], row_len: usize, work: usize, f: impl Fn(usize, &mut [u8]) + Sync) {
     #[cfg(feature = "parallel")]
-    {
+    if work >= MIN_SPLIT_BYTES {
         use rayon::prelude::*;
         let per = out
             .len()
             .div_ceil(row_len)
-            .div_ceil(rayon::current_num_threads())
+            .div_ceil(4 * rayon::current_num_threads())
             .max(1);
         out.par_chunks_mut(per * row_len)
             .enumerate()
             .for_each(|(k, block)| f(k * per, block));
+        return;
     }
-    #[cfg(not(feature = "parallel"))]
-    {
-        let _ = row_len;
-        f(0, out);
-    }
+    let _ = (row_len, work);
+    f(0, out);
 }
 
 /// Resizes `src` to `width` × `height`.
@@ -235,36 +240,41 @@ fn resample_x<S: Pixels>(src: &S, len: u32, mut out: Vec<u8>) -> Image {
     let out_len = len as usize * 4;
     // every byte is overwritten, so a reused buffer keeps its old contents
     out.resize(out_len * rows as usize, 0);
-    by_rows(&mut out, out_len, |first, block| {
-        let mut row = vec![0; s as usize * 4];
-        for (y, dst) in (first..).zip(block.chunks_exact_mut(out_len)) {
-            src.read_row(y as u32, &mut row);
-            match &spans {
-                Spans::Box(spans) => {
-                    for (&(a, b), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
-                        let n = (b - a) as u32;
-                        let mut sum = [0u32; 4];
-                        for p in row[a * 4..b * 4].as_chunks::<4>().0 {
+    by_rows(
+        &mut out,
+        out_len,
+        s as usize * 4 * rows as usize,
+        |first, block| {
+            let mut row = vec![0; s as usize * 4];
+            for (y, dst) in (first..).zip(block.chunks_exact_mut(out_len)) {
+                src.read_row(y as u32, &mut row);
+                match &spans {
+                    Spans::Box(spans) => {
+                        for (&(a, b), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
+                            let n = (b - a) as u32;
+                            let mut sum = [0u32; 4];
+                            for p in row[a * 4..b * 4].as_chunks::<4>().0 {
+                                for c in 0..4 {
+                                    sum[c] += p[c] as u32;
+                                }
+                            }
                             for c in 0..4 {
-                                sum[c] += p[c] as u32;
+                                px[c] = ((sum[c] + n / 2) / n) as u8;
                             }
                         }
-                        for c in 0..4 {
-                            px[c] = ((sum[c] + n / 2) / n) as u8;
-                        }
                     }
-                }
-                Spans::Linear(spans) => {
-                    for (&(j, j1, w), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
-                        for c in 0..4 {
-                            let (a, b) = (row[j * 4 + c] as u32, row[j1 * 4 + c] as u32);
-                            px[c] = ((a * (256 - w) + b * w + 128) >> 8) as u8;
+                    Spans::Linear(spans) => {
+                        for (&(j, j1, w), px) in spans.iter().zip(dst.as_chunks_mut::<4>().0) {
+                            for c in 0..4 {
+                                let (a, b) = (row[j * 4 + c] as u32, row[j1 * 4 + c] as u32);
+                                px[c] = ((a * (256 - w) + b * w + 128) >> 8) as u8;
+                            }
                         }
                     }
                 }
             }
-        }
-    });
+        },
+    );
     image(len, rows, out)
 }
 
@@ -279,7 +289,7 @@ fn resample_y(src: &Image, len: u32, out: &mut [u8], at: usize, out_stride: usiz
     let row = |r: usize| &rows[r * stride..(r + 1) * stride];
     let spans = Spans::new(s, len);
     let end = at + (len as usize - 1) * out_stride + stride;
-    by_rows(&mut out[at..end], out_stride, |first, block| {
+    by_rows(&mut out[at..end], out_stride, rows.len(), |first, block| {
         let dsts = block.chunks_mut(out_stride).map(|d| &mut d[..stride]);
         match &spans {
             Spans::Box(spans) => {
