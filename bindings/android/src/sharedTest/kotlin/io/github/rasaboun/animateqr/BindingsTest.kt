@@ -59,7 +59,7 @@ abstract class BindingsTest {
             "art_contrast" to png(art(ArtOptions(contrast = 1.8f))),
             "art_brightness" to png(art(ArtOptions(brightness = 0.6f))),
             "art_color_mono" to png(art(ArtOptions(color = ColorMode.MONO))),
-            "art_dot_ratio" to png(art(ArtOptions(dotRatio = 0.3f))),
+            "art_dot_ratio" to png(art(ArtOptions(dotRatio = 0.25f))),
             "art_jpeg" to generate("hello", art(ArtOptions()), Format.Jpeg(75u)),
             "art_svg" to generateSvg("hello", art(ArtOptions())).toByteArray(Charsets.UTF_8),
             "gif_builder" to built,

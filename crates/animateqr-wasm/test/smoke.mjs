@@ -26,7 +26,7 @@ ok(png instanceof Uint8Array && png[1] === 0x50, "generate png");
 const r = await aqr.check(png, "héllo https://x.io/?a=1&b=2");
 ok(r.passed === true && r.decodedText === "héllo https://x.io/?a=1&b=2", "check passes and round-trips text");
 
-const art = { ecLevel: "H", dark: [20, 20, 60, 255], light: [250, 250, 240, 255], art: { picture: png, fit: "cover", color: "mono", dotRatio: 0.5 }, limits: { maxTotalPixels: 4e6 } };
+const art = { ecLevel: "H", dark: [20, 20, 60, 255], light: [250, 250, 240, 255], art: { picture: png, fit: "cover", color: "mono", dotRatio: 0.75 }, limits: { maxTotalPixels: 4e6 } };
 const jpeg = await aqr.generate("art", art, "jpeg", 80);
 ok(jpeg[0] === 0xff && jpeg[1] === 0xd8, "art jpeg");
 ok((await aqr.check(jpeg, "art")).passed, "art jpeg scans");

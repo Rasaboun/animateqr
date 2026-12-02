@@ -51,7 +51,7 @@ These are shared by every bench, and the wasm benches must use the same ones.
   gives version 3 with 29 modules.
 - `Style::default()`: `module_px` 8 and quiet zone 4. Output is 296 × 296 px, and the code area
   is 232 × 232 px.
-- `ArtOptions::default()`: `Fit::Contain`, colour mode, and `dot_ratio` 0.45.
+- `ArtOptions::default()` at the time: `Fit::Contain`, colour mode, and `dot_ratio` 0.6.
 
 **Pictures**
 - Every picture is tiled from the 400 × 300 `dark_photo` fixture

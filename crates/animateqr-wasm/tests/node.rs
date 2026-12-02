@@ -165,7 +165,7 @@ async fn wasm_outputs() -> Vec<(&'static str, Vec<u8>)> {
         ),
         (
             "art_dot_ratio",
-            png(art_opts(r#"{"art":{"dotRatio":0.3}}"#)).await,
+            png(art_opts(r#"{"art":{"dotRatio":0.25}}"#)).await,
         ),
         ("art_jpeg", jpeg(art_opts(r#"{"art":{}}"#), Some(75)).await),
         ("art_svg", svg(art_opts(r#"{"art":{}}"#)).await),

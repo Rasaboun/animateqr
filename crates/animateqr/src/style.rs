@@ -97,8 +97,20 @@ pub struct ArtOptions {
     /// 1.0 = unchanged, 0.0..=4.0.
     pub brightness: f32,
     pub color: ColorMode,
-    /// Width of the true-QR dot in each data module, as a share of the
-    /// module width, 0.2..=1.0.
+    /// Width of the dot of true QR colour in the middle of each data module,
+    /// as a share of the module width: 0.2..=1.0, default 0.5.
+    ///
+    /// Smaller dots show more of the picture; larger dots still scan when the
+    /// code is small, far away or blurred. The dot is a whole number of
+    /// pixels: the smallest size at least `module_px × dot_ratio` wide (within
+    /// a thousandth of a pixel) that leaves equal margins on every side, so it can be up to 2 px wider than
+    /// that product. With the default it is exactly half the module when
+    /// `module_px` is a multiple of 4 (4 px in 8, 6 px in 12, 8 px in 16) and
+    /// rounds up to about 0.52 to 0.64 of it otherwise (6 px in 10, 7 px in 11).
+    ///
+    /// The default passes the scan stress tests at every module size; smaller
+    /// ratios fail them at some sizes, so run `check()` on codes drawn with
+    /// less than 0.5 (see `docs/tuning.md`).
     pub dot_ratio: f32,
 }
 
@@ -109,7 +121,7 @@ impl Default for ArtOptions {
             contrast: 1.0,
             brightness: 1.0,
             color: ColorMode::Color,
-            dot_ratio: 0.6,
+            dot_ratio: 0.5,
         }
     }
 }
@@ -131,8 +143,12 @@ impl ArtOptions {
         Ok(())
     }
 
-    /// Dot side in pixels for modules of `module_px`.
+    /// Dot side in pixels for modules of `module_px`: the smallest side of at
+    /// least `module_px × dot_ratio` whose margins are equal. The thousandth
+    /// of a pixel absorbs float error (25 × 0.6 is 15.000001 in f32).
     pub(crate) fn dot_px(&self, module_px: u32) -> u32 {
-        ((module_px as f32 * self.dot_ratio).round() as u32).clamp(1, module_px)
+        let at_least =
+            ((module_px as f32 * self.dot_ratio - 1e-3).ceil() as u32).clamp(1, module_px);
+        at_least + (module_px - at_least) % 2
     }
 }

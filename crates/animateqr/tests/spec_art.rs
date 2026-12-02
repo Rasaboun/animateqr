@@ -61,11 +61,13 @@ fn noise_for(code: &Code, s: &Style) -> Picture {
     })
 }
 
-/// Dot side and offset in pixels, from docs/design.md (Art codes):
-/// side = clamp(round(module_px * dot_ratio), 1, module_px),
-/// offset = (module_px - side) / 2.
+/// Dot side and offset in pixels, from docs/design.md (Art codes): the
+/// smallest side of at least module_px * dot_ratio pixels (to a thousandth of
+/// a pixel) that leaves equal margins, so offset = (module_px - side) / 2 exactly.
 fn dot(px: u32, ratio: f32) -> (u32, u32) {
-    let side = ((px as f64 * ratio as f64).round() as u32).clamp(1, px);
+    let at_least = ((px as f64 * ratio as f64 - 1e-3).ceil() as u32).clamp(1, px);
+    let side = at_least + (px - at_least) % 2;
+    assert_eq!((px - side) % 2, 0);
     (side, (px - side) / 2)
 }
 
@@ -157,27 +159,39 @@ fn function_modules_and_quiet_zone_match_basic_render() {
     }
 }
 
+// The default dot is half the module wide (docs/design.md, Art codes).
+#[test]
+fn default_dot_is_half_the_module() {
+    assert_eq!(ArtOptions::default().dot_ratio, 0.5);
+}
+
 // Each data module has a dot of exactly the spec's size and place, in the module's QR colour.
 // Every other pixel of the module shows the picture.
 #[test]
 fn dots_have_spec_size_position_and_colour() {
     // (module_px, dot_ratio, dot side, offset), worked by hand:
     let hand = [
-        (8, 0.6, 5, 1),   // 8 * 0.6 = 4.8 -> 5, (8 - 5) / 2 = 1.5 -> 1
-        (10, 0.25, 3, 3), // 10 * 0.25 = 2.5 -> 3 (half rounds up), 7 / 2 -> 3
-        (9, 0.5, 5, 2),   // 4.5 -> 5, 4 / 2 = 2
-        (8, 0.2, 2, 3),   // 1.6 -> 2, 6 / 2 = 3
-        (12, 0.75, 9, 1), // 9, 3 / 2 -> 1
-        (11, 0.3, 3, 4),  // 3.3 -> 3, 8 / 2 = 4
-        (16, 0.35, 6, 5), // 5.6 -> 6, 10 / 2 = 5
-        (32, 1.0, 32, 0), // whole module
+        (8, 0.5, 4, 2),     // the default: 4, margins 2 and 2
+        (8, 0.6, 6, 1),     // 4.8 -> 5 leaves 3 (odd) -> 6
+        (10, 0.6, 6, 2),    // 6 exactly
+        (25, 0.6, 15, 5),   // 15.000001 in f32: the tolerance keeps it 15, not 16 -> 17
+        (20, 0.2005, 6, 7), // 4.01 is past the tolerance: 5 leaves 15 -> 6
+        (10, 0.25, 4, 3),   // 2.5 -> 3 leaves 7 -> 4
+        (9, 0.5, 5, 2),     // 4.5 -> 5 leaves 4
+        (8, 0.2, 2, 3),     // 1.6 -> 2 leaves 6
+        (12, 0.75, 10, 1),  // 9 leaves 3 -> 10
+        (11, 0.3, 5, 3),    // 3.3 -> 4 leaves 7 -> 5
+        (16, 0.35, 6, 5),   // 5.6 -> 6 leaves 10
+        (8, 0.85, 8, 0),    // 6.8 -> 7 leaves 1 -> the whole module
+        (32, 1.0, 32, 0),   // whole module
     ];
     // plus every module size with two ratios k/32 (exact in binary), every k
     // in 7..=32 used twice. Their expected side is integer arithmetic, not
-    // the float formula: round half up of px * k / 32 = (px * k * 2 + 32) / 64.
+    // the float formula: ceil(px * k / 32), plus one if that leaves an odd margin.
     let grid = (8..=32u32).flat_map(|px| {
         [px - 1, 40 - px].map(|k| {
-            let side = (px * k * 2 + 32) / 64;
+            let at_least = (px * k).div_ceil(32);
+            let side = at_least + (px - at_least) % 2;
             (px, k as f32 / 32.0, side, (px - side) / 2)
         })
     });

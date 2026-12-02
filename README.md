@@ -143,6 +143,30 @@ animateqr check qr.png "https://example.com"
 The CLI checks every code it writes. If a check fails, it still writes the file, prints a
 warning and exits with code 2.
 
+## Dot size
+
+Each data module of an art code keeps a square dot of true QR colour in its middle; the rest of
+the module shows the picture. `dot_ratio` sets the dot's width as a share of the module: 0.2 to
+1.0, default 0.5. It is `dotRatio` in JavaScript, Swift and Kotlin and `--dot-ratio` in the CLI.
+
+- Smaller dots show more of the picture. Larger dots keep the code readable when it is small,
+  far away or blurred. At 1.0 the art code is the plain code.
+- The dot is a whole number of pixels and always exactly centred: the smallest size at least
+  `module_px × dot_ratio` wide (within a thousandth of a pixel, to absorb float error) that
+  leaves equal margins. So it is even in an even module (an 8 px module allows 2, 4, 6 or 8 px
+  dots) and odd in an odd one, and can be up to 2 px wider than the product.
+
+  | Module size (px) | 8 | 9 | 10 | 11 | 12 | 16 | 32 |
+  |---|---|---|---|---|---|---|---|
+  | Dot at the default 0.5 (px) | 4 | 5 | 6 | 7 | 6 | 8 | 16 |
+
+  So the default dot is exactly half the module when the module size is a multiple of 4 (8, 12,
+  16…). Other sizes round it up to about 0.52 to 0.64 of the module; for the lightest look, use
+  a multiple of 4.
+
+- The default passes the scan stress tests at every module size. Below 0.5 some sizes fail, so
+  run `check()` on those codes. See `docs/tuning.md`.
+
 ## What the scan check promises
 
 Every output format and mode in the test suite decodes with **two independent reference
@@ -162,7 +186,7 @@ tells you when this or the 20% rule is why a check failed. For the widest suppor
 darker dark colour.
 
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
-size or lighting. Smaller dots than the default (`dot_ratio` below 0.6) look more like the
+size or lighting. Smaller dots than the default (`dot_ratio` below 0.5) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.
 
 ## Same output everywhere

@@ -46,3 +46,37 @@ rxing) are never weakened to make a test pass.
     4..=32.
   - The default `dot_ratio` is 0.6, which passes every allowed size.
   - The test `art_codes_scan_at_every_module_size` covers 8..=16, 20, 24, 28 and 32.
+
+## 2026-12-02: dots always centred; `dot_ratio` default 0.6 → 0.5
+
+- Why: a smaller default dot shows more of the picture.
+- Found: rounding the dot to the nearest pixel often left an odd margin, so the dot sat half a
+  pixel off-centre. In the half-size copy of the scan tests it then blurred into the picture,
+  which is why smaller ratios failed at some module sizes (10, 11, 13) and not at others.
+- Change: the dot side is the smallest whole number of pixels at least `module_px × dot_ratio`
+  that leaves equal margins (one pixel more when the margin would be odd).
+- Measured: art codes that fail any check, out of 20 per cell (5 fixtures × colour/mono ×
+  short/long text, `art_codes_scan` degradations), by `module_px`:
+
+  | dot_ratio, rounding | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 20–32 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | 0.4, nearest | 18 | 6 | 10 | 17 | 0 | 2 | 0 | 7 | 0 | 0 |
+  | 0.45, nearest | 0 | 6 | 10 | 7 | 0 | 2 | 0 | 0 | 0 | 0 |
+  | 0.5, nearest | 0 | 0 | 10 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 0.55, nearest | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 0.6, nearest (old default) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 0.4, centred | 0 | 0 | 10 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 0.45, centred | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | **0.5, centred (new default)** | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+  | 0.55, centred | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+- Result: of the ratios measured, 0.5 is the smallest that passes every size; 0.45 still fails
+  at 11 px.
+- Also measured with Apple Vision and ZXing on a 1254 px photo (version 4, EC H, 8 px modules,
+  camera blur 0.8 px, JPEG 75): the code still reads at 4 camera pixels per module, against 3
+  with the old default and 5 with a ratio of 0.34.
+- Side effects:
+  - Within one module size, dot sizes now come in steps of 2 px.
+  - With the new default, the dot is smaller than before at 8, 12, 13, and 16 px and above
+    except 19, and the same as before at 9, 10, 11, 14, 15 and 19 px, where centring rounds it
+    back up.

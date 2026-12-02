@@ -86,9 +86,14 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
    - *function* modules are solid in the QR colour;
    - *data* modules get a centred **dot** in the true QR colour, and the rest of the module
      shows the picture.
-   - The dot side is `round(module_px × dot_ratio)`, clamped to 1..=`module_px`, offset by
-     `(module_px − side) / 2`. `dot_ratio` is 0.2 to 1.0, default 0.6; smaller dots failed the
-     scan tests (see [`tuning.md`](tuning.md)).
+   - The dot side is the smallest whole number of pixels at least `module_px × dot_ratio`
+     (to a thousandth of a pixel) that leaves equal margins: when `module_px − side` would be
+     odd, the side grows by one. The offset is `(module_px − side) / 2`, so the dot sits exactly
+     in the middle, and its size has the parity of the module (2, 4, 6 or 8 px in an 8 px
+     module; 3, 5, 7 or 9 px in a 9 px one).
+   - `dot_ratio` is 0.2 to 1.0, default 0.5: of the ratios measured, the smallest that passes
+     the scan tests at every module size (see [`tuning.md`](tuning.md)). Smaller dots show more of the picture;
+     larger dots keep the code readable when it is small, far away or blurred.
 5. **The quiet zone** stays plain light colour.
 
 **Transparency:**

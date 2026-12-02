@@ -249,13 +249,13 @@ fn cases() -> Vec<Case> {
             |o| art(o).color = Some(ColorMode::Mono),
             |e| e.art.color = CoreColor::Mono,
         ),
-        // 0.3 x 8 px = 2.4 -> 2 px dots instead of 0.6 x 8 = 4.8 -> 5 px
+        // 0.25 x 8 px = 2 px dots instead of the default 0.5 x 8 = 4 px
         c(
             "art_dot_ratio",
             ArtPng,
             Some("art"),
-            |o| art(o).dot_ratio = Some(0.3),
-            |e| e.art.dot_ratio = 0.3,
+            |o| art(o).dot_ratio = Some(0.25),
+            |e| e.art.dot_ratio = 0.25,
         ),
         c(
             "art_jpeg",
@@ -286,13 +286,13 @@ fn cases() -> Vec<Case> {
             |o| {
                 let a = art(o);
                 (a.fit, a.contrast, a.brightness, a.dot_ratio) =
-                    (Some(Fit::Cover), Some(1.5), Some(0.8), Some(0.4));
+                    (Some(Fit::Cover), Some(1.5), Some(0.8), Some(0.75));
             },
             |e| {
                 e.art.fit = CoreFit::Cover;
                 e.art.contrast = 1.5;
                 e.art.brightness = 0.8;
-                e.art.dot_ratio = 0.4;
+                e.art.dot_ratio = 0.75;
             },
         ),
         c(
@@ -331,7 +331,7 @@ fn cases() -> Vec<Case> {
             Some("gif_writer"),
             |o| {
                 art(o).color = Some(ColorMode::Mono);
-                art(o).dot_ratio = Some(0.4);
+                art(o).dot_ratio = Some(0.75);
                 o.light = Some(Color {
                     r: 250,
                     g: 240,
@@ -341,7 +341,7 @@ fn cases() -> Vec<Case> {
             },
             |e| {
                 e.art.color = CoreColor::Mono;
-                e.art.dot_ratio = 0.4;
+                e.art.dot_ratio = 0.75;
                 e.style.light = [250, 240, 200, 255];
             },
         ),

@@ -76,7 +76,10 @@ pub struct ArtOptions {
     /// 0.0..=4.0; 1.0 leaves the picture alone.
     #[uniffi(default = None)]
     pub brightness: Option<f32>,
-    /// Dot size as a share of the module, 0.2..=1.0.
+    /// Width of the dot of true QR colour in each data module, as a share of
+    /// the module: 0.2..=1.0, default 0.5. Rounded up to whole pixels with
+    /// equal margins, so the dot is exactly centred. Smaller dots show more of
+    /// the picture; larger dots scan when the code is small or blurred.
     #[uniffi(default = None)]
     pub dot_ratio: Option<f32>,
 }

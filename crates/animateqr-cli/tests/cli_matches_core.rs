@@ -219,14 +219,14 @@ fn cases() -> Vec<Case> {
         case("art_mono", Art, "png", &["--mono"], Some("art_png"), |e| {
             e.art.color = ColorMode::Mono
         }),
-        // 0.3 x 8 px = 2.4 -> 2 px dots instead of the default 0.6 x 8 = 4.8 -> 5 px
+        // 0.25 x 8 px = 2 px dots instead of the default 0.5 x 8 = 4 px
         case(
             "art_dot_ratio",
             Art,
             "png",
-            &["--dot-ratio", "0.3"],
+            &["--dot-ratio", "0.25"],
             Some("art_png"),
-            |e| e.art.dot_ratio = 0.3,
+            |e| e.art.dot_ratio = 0.25,
         ),
         case(
             "art_jpg",
@@ -264,14 +264,14 @@ fn cases() -> Vec<Case> {
                 "--brightness",
                 "0.8",
                 "--dot-ratio",
-                "0.4",
+                "0.75",
             ],
             Some("video"),
             |e| {
                 e.art.fit = Fit::Cover;
                 e.art.contrast = 1.5;
                 e.art.brightness = 0.8;
-                e.art.dot_ratio = 0.4;
+                e.art.dot_ratio = 0.75;
             },
         ),
         case(

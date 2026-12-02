@@ -81,7 +81,7 @@ final class AnimateqrTests: XCTestCase {
             ("art_contrast", try png(art(ArtOptions(contrast: 1.8)))),
             ("art_brightness", try png(art(ArtOptions(brightness: 0.6)))),
             ("art_color_mono", try png(art(ArtOptions(color: .mono)))),
-            ("art_dot_ratio", try png(art(ArtOptions(dotRatio: 0.3)))),
+            ("art_dot_ratio", try png(art(ArtOptions(dotRatio: 0.25)))),
             ("art_jpeg", try generate(text: "hello", options: art(ArtOptions()), format: .jpeg(quality: 75))),
             ("art_svg", Data(try generateSvg(text: "hello", options: art(ArtOptions())).utf8)),
             ("gif_builder", built),

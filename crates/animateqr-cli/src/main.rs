@@ -96,7 +96,8 @@ struct ArtArgs {
     /// Turn the picture into the code's two colours.
     #[arg(long)]
     mono: bool,
-    /// Dot width as a share of the module, 0.2-1.0.
+    /// Dot width as a share of the module, 0.2-1.0 (default 0.5). Rounded up to whole pixels
+    /// with equal margins. Smaller shows more picture; larger scans when small or blurred
     #[arg(long)]
     dot_ratio: Option<f32>,
 }

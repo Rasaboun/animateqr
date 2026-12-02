@@ -123,7 +123,7 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
             "art_color_mono",
             art_png(&art(|a| a.color = ColorMode::Mono)),
         ),
-        ("art_dot_ratio", art_png(&art(|a| a.dot_ratio = 0.3))),
+        ("art_dot_ratio", art_png(&art(|a| a.dot_ratio = 0.25))),
         (
             "art_jpeg",
             jpeg(

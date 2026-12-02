@@ -60,11 +60,13 @@ fn data_modules_show_dot_and_picture() {
         )
         .unwrap();
     let (x, y) = first_data(&c);
-    // default dot = round(8 * 0.6) = 5 px, offset 1
-    for s in 1..6 {
+    // default dot: 8 * 0.5 = 4 px, with equal 2 px margins
+    for s in 2..6 {
         assert_eq!(block(&img, x, y, s, s), qr(&c, x, y));
     }
-    assert_eq!(block(&img, x, y, 0, 0), [255, 0, 0, 255]);
+    for s in [0, 1, 6, 7] {
+        assert_eq!(block(&img, x, y, s, s), [255, 0, 0, 255]);
+    }
 }
 
 #[test]

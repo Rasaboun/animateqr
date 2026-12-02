@@ -16,7 +16,10 @@ export type Options = {
   ecLevel?: "L" | "M" | "Q" | "H"; version?: number; modulePx?: number; quietZone?: number;
   dark?: Rgba; light?: Rgba;
   art?: { picture?: Uint8Array; fit?: "contain" | "cover"; contrast?: number; brightness?: number;
-    color?: "color" | "mono"; dotRatio?: number };
+    color?: "color" | "mono";
+    /** Dot width as a share of the module, 0.2 to 1.0 (default 0.5), rounded up to whole pixels
+     * with equal margins. Smaller shows more of the picture; larger scans when small or blurred. */
+    dotRatio?: number };
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
   repeat?: number;
 };
