@@ -1,0 +1,33 @@
+{
+  "name": "animateqr-site",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "wasm": "../crates/animateqr-wasm/scripts/build-npm.sh"
+  },
+  "dependencies": {
+    "@astryxdesign/cli": "^0.7.17",
+    "@astryxdesign/core": "^0.7.17",
+    "@astryxdesign/theme-butter": "^0.7.17",
+    "@astryxdesign/theme-neutral": "^0.7.17",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@stylexjs/stylex": "^0.19.2",
+    "animateqr": "file:../crates/animateqr-wasm/pkg",
+    "motion": "^14.14.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

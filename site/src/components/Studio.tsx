@@ -1,0 +1,603 @@
+import { type ClipboardEvent, type FocusEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { ScanReport } from "animateqr";
+import { Button } from "@astryxdesign/core/Button";
+import { ButtonGroup } from "@astryxdesign/core/ButtonGroup";
+import { DropdownMenu, DropdownMenuDivider, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@astryxdesign/core/DropdownMenu";
+import { Icon } from "@astryxdesign/core/Icon";
+import { Popover } from "@astryxdesign/core/Popover";
+import { ProgressBar } from "@astryxdesign/core/ProgressBar";
+import { Spinner } from "@astryxdesign/core/Spinner";
+import { Text } from "@astryxdesign/core/Text";
+import { TextArea } from "@astryxdesign/core/TextArea";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { type Content, type Security, describe } from "../lib/content";
+import type { Media } from "../lib/media";
+import { type Ec, type Format, type Look, type Settings, type Size, effectiveSize, presets, sizeLabel, sizePx } from "../lib/settings";
+import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
+import { PhotoPlus } from "./Landing";
+import { QrImage } from "./QrImage";
+
+export type Shown = {
+  url: string;
+  bytes: Uint8Array;
+  report: ScanReport;
+  modulePx: number;
+  side: number;
+  kind: "still" | "gif";
+  wave: boolean;
+};
+export type GifState = { phase: "idle" | "waiting" | "building" | "ready" | "error"; done: number; total: number };
+export type Fix = "dots" | "contrast" | "ec";
+
+type Props = {
+  content: Content;
+  setContent: (c: Content) => void;
+  text: string | null;
+  settings: Settings;
+  set: (patch: Partial<Settings>) => void;
+  media: Media | null;
+  onPick: () => void;
+  onRemoveMedia: () => void;
+  onPaste: (e: ClipboardEvent<HTMLElement>) => void;
+  shown: Shown | null;
+  checking: boolean;
+  error: string | null;
+  gif: GifState;
+  onCancelGif: () => void;
+  onDownload: () => void;
+  onCopy: () => Promise<boolean>;
+  onFix: (fix: Fix) => void;
+  dragging: boolean;
+  busy: boolean;
+};
+
+
+const placeholders: Record<Content["type"], string> = {
+  link: "Type a link to see your code",
+  text: "Type some text to see your code",
+  wifi: "Add the network name to see your code",
+  contact: "Add a name to see your code",
+  email: "Add an email address to see your code",
+  phone: "Add a phone number to see your code",
+};
+
+const isAnimated = (p: Props) => p.settings.look === "animated" && !!p.media && p.media.kind !== "image";
+
+/** The code, centre stage, with its scan check underneath. */
+export function Stage(p: Props) {
+  const s = p.shown;
+  const building = isAnimated(p) && p.gif.phase === "building";
+  return (
+    <div className="stage-code">
+      <div className="sheet">
+        {/* while the first code is made the sheet stays blank: its pixels arrive on their own */}
+        {s && p.text !== null ? (
+          <QrImage src={s.url} modulePx={s.modulePx} wave={s.wave} alt={describe(p.content)} className="sheet-qr" />
+        ) : (
+          p.text === null && (
+            <div className="sheet-empty">
+              <span className="ghost-qr" aria-hidden />
+              <Text color="secondary">{placeholders[p.content.type]}</Text>
+            </div>
+          )
+        )}
+      </div>
+      <div className="canvas-status">
+        <AnimatePresence mode="popLayout" initial={false}>
+          {building ? (
+            <motion.div key="gif" className="gif-progress" {...swap}>
+              <ProgressBar
+                label="Making the animated code"
+                isLabelHidden
+                value={p.gif.done}
+                max={Math.max(1, p.gif.total)}
+                isIndeterminate={!p.gif.total}
+                hasValueLabel
+                formatValueLabel={(v, m) => `Frame ${v} of ${m}`}
+              />
+              <Button label="Cancel" variant="ghost" size="sm" onClick={p.onCancelGif} />
+            </motion.div>
+          ) : (
+            <motion.div key="status" className="status-row" {...swap}>
+              <ScanBadge
+                report={p.text === null ? null : (s?.report ?? null)}
+                checking={p.checking}
+                first={s?.kind === "gif"}
+                look={p.settings.look}
+                onFix={p.onFix}
+              />
+              {s && p.text !== null && (
+                <Text type="supporting" color="secondary" hasTabularNumbers>
+                  {s.side} × {s.side} px
+                </Text>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+/** The one input bar: a picture, what the code opens, and its text. */
+export function Composer(p: Props) {
+  const colourError = p.error && /colours/.test(p.error) ? p.error : null;
+  const contentError = p.error && !colourError ? p.error : null;
+  const want = p.settings.look === "animated" ? "a GIF or a video" : "a picture, a GIF or a video";
+  return (
+    <div className="composer">
+      <motion.button
+        type="button"
+        className={`drop ${p.dragging ? "drop-over" : ""} ${p.media ? "drop-filled" : ""}`}
+        onClick={p.onPick}
+        whileTap={{ scale: 0.94 }}
+        transition={spring}
+        aria-label={p.media ? `${p.media.name}. Replace it` : `Add ${want}`}
+        title={p.media ? "Replace the picture" : `Add ${want}`}
+      >
+        {p.media ? <img src={p.media.thumb} alt="" /> : <PhotoPlus />}
+      </motion.button>
+      <ContentChip value={p.content.type} onChange={(t) => p.setContent({ ...p.content, type: t })} />
+      <div className="composer-fields">
+        <ContentFields content={p.content} setContent={p.setContent} onPaste={p.onPaste} error={contentError} />
+      </div>
+      {colourError && (
+        <Text color="inherit" type="supporting">
+          <span className="field-error" role="alert">
+            {colourError}
+          </span>
+        </Text>
+      )}
+    </div>
+  );
+}
+
+function Tool({ label, children, className = "" }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={`tool ${className}`}>
+      <Text type="supporting" color="secondary">
+        {label}
+      </Text>
+      <div className="tool-body">{children}</div>
+    </div>
+  );
+}
+
+/** The floating toolbar: every setting that changes the look, in one row. */
+export function Tools(p: Props & { open: boolean }) {
+  const { settings: s, set } = p;
+  const reduce = useReducedMotion();
+  return (
+    // always mounted, so opening the bar builds nothing: it only unfolds, on the
+    // bar's spring, and inert keeps it out of reach while folded. The wrapper
+    // clips, the toolbar inside keeps its padding.
+    <motion.div
+      className="tools-fold"
+      inert={!p.open}
+      initial={false}
+      animate={fold(p.open, reduce)}
+    >
+      <div className="tools" role="group" aria-label="Code settings">
+        <Tool label="Look" className="tool-look">
+          <Segmented<Look>
+            small
+            label="Look"
+            value={s.look}
+            onChange={(look) => set({ look })}
+            options={(["plain", "picture", "animated"] as Look[]).map((v) => ({ value: v, label: { plain: "Plain", picture: "Picture", animated: "Animated" }[v] }))}
+          />
+        </Tool>
+        <Tool label="Colour">
+          <div className="swatches" role="group" aria-label="Colour presets">
+            {presets.map((pr) => (
+              <motion.button
+                key={pr.name}
+                type="button"
+                className="preset"
+                title={pr.name}
+                aria-label={pr.name}
+                aria-pressed={s.dark === pr.dark && s.light === pr.light}
+                onClick={() => set({ dark: pr.dark, light: pr.light })}
+                whileTap={{ scale: 0.9 }}
+                style={{ ["--dark" as string]: pr.dark, ["--light" as string]: pr.light }}
+              />
+            ))}
+            <div className="pair" role="group" aria-label="Your colours">
+              <ColourInput label="Dark" value={s.dark} onChange={(dark) => set({ dark })} />
+              <ColourInput label="Light" value={s.light} onChange={(light) => set({ light })} />
+            </div>
+          </div>
+        </Tool>
+        {s.look !== "plain" && (
+          <Tool label="Dots" className="tool-slider">
+            <Slider
+              hideLabel
+              label="Dot size"
+              value={s.dotRatio}
+              min={0.2}
+              max={1}
+              step={0.01}
+              onChange={(dotRatio) => set({ dotRatio })}
+              format={(v) => `${(sizePx[effectiveSize(s)] * v).toFixed(1)} px`}
+            />
+          </Tool>
+        )}
+        <div className="tool tool-end">
+          <Popover content={<More {...p} />} placement="above" width={320} label="More options">
+            <Button label="More options" variant="secondary" size="sm" />
+          </Popover>
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/**
+ * The composer in one glass panel, with the toolbar while the bar has focus and
+ * always once there is a code. Its own component, so opening it re-renders the
+ * bar and not the page around it.
+ *
+ * React carries focus events through portals, so focus moving into the bar's
+ * popovers and menus counts as the bar: a blur only schedules the close, a focus
+ * back inside cancels it. A press on a sticker or an example leaves it open: that
+ * starts a code anyway, and closing first would make the bar flicker.
+ */
+export function Dock(p: Props) {
+  const [engaged, setEngaged] = useState(false);
+  const closing = useRef(0);
+  const panel = useRef<HTMLDivElement>(null);
+  const pressOnStarter = useRef(false);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    // a press anywhere else on the page (the bar's menus and popovers render inside it)
+    const down = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      pressOnStarter.current = !!t?.closest(".stickers, .fan");
+      if (!panel.current?.contains(t) && !pressOnStarter.current) setEngaged(false);
+    };
+    const up = () => (pressOnStarter.current = false);
+    document.addEventListener("pointerdown", down);
+    document.addEventListener("pointerup", up);
+    return () => {
+      document.removeEventListener("pointerdown", down);
+      document.removeEventListener("pointerup", up);
+    };
+  }, []);
+  const open = p.text !== null || p.media !== null || engaged;
+  return (
+    <div className="dock">
+      <motion.div
+        ref={panel}
+        className="panel"
+        data-open={open || undefined}
+        initial={false}
+        animate={{ maxWidth: open ? "60rem" : "40rem" }}
+        transition={reduce ? unfoldReduced : unfold}
+        onFocus={() => {
+          clearTimeout(closing.current);
+          setEngaged(true);
+        }}
+        onBlur={(e: FocusEvent<HTMLDivElement>) => {
+          // null: the window lost focus, or a press on nothing (the listener above decides)
+          if (e.relatedTarget === null || pressOnStarter.current) return;
+          closing.current = window.setTimeout(() => setEngaged(false));
+        }}
+      >
+        <Composer {...p} />
+        <Tools {...p} open={open} />
+      </motion.div>
+      {/* folds away on the same spring: dropping out at once would jolt the page before the toolbar has grown */}
+      <motion.div className="note-fold" aria-hidden={open} initial={false} animate={fold(!open, reduce)}>
+        <p className="note">Made and checked on your device. Nothing is uploaded.</p>
+      </motion.div>
+    </div>
+  );
+}
+
+function More(p: Props) {
+  const { settings: s, set } = p;
+  const moving = !!p.media && p.media.kind !== "image";
+  const note =
+    moving && s.look === "picture"
+      ? "Picture uses its first frame. Choose Animated to make it move."
+      : !moving && p.media && s.look === "animated"
+        ? "A still picture doesn't move, so this makes a Picture code."
+        : null;
+  return (
+    <div className="more">
+      {p.media && (
+        <Option label={p.media.name} help={note ?? undefined}>
+          <div className="picture-actions">
+            <Segmented<Settings["fit"]>
+              small
+              label="Fit"
+              value={s.fit}
+              onChange={(fit) => set({ fit })}
+              options={[
+                { value: "cover", label: "Fill" },
+                { value: "contain", label: "Fit" },
+              ]}
+            />
+            <Button label="Remove" variant="ghost" size="sm" onClick={p.onRemoveMedia} />
+          </div>
+        </Option>
+      )}
+      {s.look !== "plain" && (
+        <>
+          <Slider label="Picture contrast" value={s.contrast} min={0} max={2} step={0.05} onChange={(contrast) => set({ contrast })} format={(v) => v.toFixed(2)} />
+          <Slider label="Picture brightness" value={s.brightness} min={0} max={2} step={0.05} onChange={(brightness) => set({ brightness })} format={(v) => v.toFixed(2)} />
+          <Toggle label="Black and white picture" checked={s.mono} onChange={(mono) => set({ mono })} />
+        </>
+      )}
+      <Option label="Error correction" help={ecHelp[s.ec]}>
+        <Segmented<Ec | "auto">
+          small
+          label="Error correction"
+          value={s.ec || "auto"}
+          onChange={(ec) => set({ ec: ec === "auto" ? "" : ec })}
+          options={[
+            { value: "auto", label: "Auto" },
+            { value: "L", label: "L" },
+            { value: "M", label: "M" },
+            { value: "Q", label: "Q" },
+            { value: "H", label: "H" },
+          ]}
+        />
+      </Option>
+      <Slider label="Margin" value={s.quietZone} min={4} max={16} step={1} onChange={(quietZone) => set({ quietZone })} format={(v) => `${v} squares`} />
+      {s.look === "animated" && (
+        <>
+          <Option label="Loop">
+            <Segmented<Settings["loop"]>
+              small
+              label="Loop"
+              value={s.loop}
+              onChange={(loop) => set({ loop })}
+              options={[
+                { value: "forever", label: "Forever" },
+                { value: "once", label: "Once" },
+                { value: "thrice", label: "3 times" },
+              ]}
+            />
+          </Option>
+          {p.media?.kind === "frames" && p.media.source.duration !== null && <VideoLength {...p} duration={p.media.source.duration} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function ScanBadge({ report, checking, first, look, onFix }: { report: ScanReport | null; checking: boolean; first: boolean; look: Look; onFix: (f: Fix) => void }) {
+  // a code and its check arrive together, so the last result stays up while
+  // the next one is made; the spinner only shows before the first one
+  const state = !report ? (checking ? "checking" : "none") : report.passed ? "ok" : "warn";
+  const fix: Fix = report?.lowContrast ? "contrast" : look !== "plain" ? "dots" : "ec";
+  const fixLabel = { contrast: "Use more contrast", dots: "Use bigger dots", ec: "Use stronger error correction" }[fix];
+  return (
+    <motion.div layout className={`badge badge-${state}`} transition={spring} title={report?.decodedText ?? undefined}>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.span key={state} className="badge-in" {...swap}>
+          {state === "checking" && (
+            <>
+              <Spinner size="sm" shade="inherit" aria-label="Checking" /> Checking
+            </>
+          )}
+          {state === "ok" && (
+            <>
+              <Icon icon="success" size="sm" color="inherit" /> {first ? "First frame scans" : "Scans"}
+            </>
+          )}
+          {state === "warn" && (
+            <>
+              <Icon icon="warning" size="sm" color="inherit" /> Might not scan
+              <Button label={fixLabel} size="sm" variant="secondary" onClick={() => onFix(fix)} />
+            </>
+          )}
+        </motion.span>
+      </AnimatePresence>
+    </motion.div>
+  );
+}
+
+function VideoLength(p: Props & { duration: number }) {
+  const { settings: s, set, duration } = p;
+  return (
+    <>
+      <Slider label="Frames per second" value={s.fps} min={5} max={15} step={1} onChange={(fps) => set({ fps })} format={(v) => `${v}`} />
+      <Slider
+        label="Length"
+        value={Math.min(s.seconds, Math.ceil(duration))}
+        min={1}
+        max={Math.max(2, Math.min(15, Math.ceil(duration)))}
+        step={1}
+        onChange={(seconds) => set({ seconds })}
+        format={(v) => (v >= duration ? `${Math.round(duration * 10) / 10} s (all of it)` : `${v} s`)}
+      />
+    </>
+  );
+}
+
+function Option({ label, help, inline, children }: { label: string; help?: string; inline?: boolean; children: ReactNode }) {
+  return (
+    <div className={inline ? "option option-inline" : "option"}>
+      <Text type="label" color="secondary">
+        {label}
+      </Text>
+      {children}
+      {help && (
+        <Text type="supporting" color="secondary">
+          {help}
+        </Text>
+      )}
+    </div>
+  );
+}
+
+const ecHelp: Record<Ec, string> = {
+  "": "The library picks the level",
+  L: "Smallest code, survives the least damage",
+  M: "A good balance for most codes",
+  Q: "Survives more damage, a little denser",
+  H: "Survives the most damage, makes a denser code",
+};
+
+/** A native colour picker behind a swatch: Astryx has no colour input. */
+function ColourInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="colour-input" title={`${label} colour`}>
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label} colour`} />
+      <span className="colour-dot" style={{ background: value }} aria-hidden />
+    </label>
+  );
+}
+
+type FieldsProps = { content: Content; setContent: (c: Content) => void; onPaste: Props["onPaste"]; error: string | null };
+
+function ContentFields({ content: c, setContent, onPaste, error }: FieldsProps) {
+  const [show, setShow] = useState(false);
+  const status = error ? { type: "error" as const, message: error } : undefined;
+  const first = (node: ReactNode, paste?: Props["onPaste"]) => (
+    <div onPaste={paste}>{node}</div>
+  );
+  switch (c.type) {
+    case "link":
+      return first(
+        <TextInput label="Link" isLabelHidden type="url" inputMode="url" placeholder="https://your-site.com" value={c.link} onChange={(link) => setContent({ ...c, link })} autoComplete="off" hasSpellCheck={false} status={status} width="100%" />,
+        onPaste,
+      );
+    case "text":
+      return first(<TextArea label="Text" isLabelHidden rows={3} placeholder="Any text" value={c.text} onChange={(text) => setContent({ ...c, text })} status={status} width="100%" />);
+    case "phone":
+      return first(<TextInput label="Phone number" isLabelHidden type="tel" inputMode="tel" placeholder="+33 6 12 34 56 78" value={c.phone} onChange={(phone) => setContent({ ...c, phone })} status={status} width="100%" />);
+    case "wifi": {
+      const w = c.wifi;
+      const setW = (patch: Partial<Content["wifi"]>) => setContent({ ...c, wifi: { ...w, ...patch } });
+      return (
+        <div className="fields">
+          {first(<TextInput label="Network name" value={w.ssid} onChange={(ssid) => setW({ ssid })} autoComplete="off" status={status} width="100%" />)}
+          {w.security !== "nopass" && (
+            <div className="input-with">
+              <TextInput label="Password" type={show ? "text" : "password"} value={w.password} onChange={(password) => setW({ password })} autoComplete="off" width="100%" />
+              <Button label={show ? "Hide" : "Show"} variant="ghost" size="md" onClick={() => setShow(!show)} />
+            </div>
+          )}
+          <Segmented<Security>
+            small
+            label="Security"
+            value={w.security}
+            onChange={(security) => setW({ security })}
+            options={[
+              { value: "WPA", label: "WPA/WPA3" },
+              { value: "WEP", label: "WEP" },
+              { value: "nopass", label: "None" },
+            ]}
+          />
+          <Toggle label="Hidden network" checked={w.hidden} onChange={(hidden) => setW({ hidden })} />
+        </div>
+      );
+    }
+    case "contact": {
+      const k = c.contact;
+      const setK = (patch: Partial<Content["contact"]>) => setContent({ ...c, contact: { ...k, ...patch } });
+      return (
+        <div className="fields">
+          {first(<TextInput label="Name" value={k.name} onChange={(name) => setK({ name })} autoComplete="name" status={status} width="100%" />)}
+          <TextInput label="Phone" type="tel" value={k.phone} onChange={(phone) => setK({ phone })} autoComplete="tel" width="100%" />
+          <TextInput label="Email" type="email" value={k.email} onChange={(email) => setK({ email })} autoComplete="email" width="100%" />
+          <TextInput label="Company" isOptional value={k.org} onChange={(org) => setK({ org })} autoComplete="organization" width="100%" />
+          <TextInput label="Website" isOptional type="url" value={k.url} onChange={(url) => setK({ url })} autoComplete="url" width="100%" />
+        </div>
+      );
+    }
+    case "email": {
+      const m = c.email;
+      const setM = (patch: Partial<Content["email"]>) => setContent({ ...c, email: { ...m, ...patch } });
+      return (
+        <div className="fields">
+          {first(<TextInput label="Email address" type="email" value={m.to} onChange={(to) => setM({ to })} status={status} width="100%" />)}
+          <TextInput label="Subject" isOptional value={m.subject} onChange={(subject) => setM({ subject })} width="100%" />
+          <TextArea label="Message" isOptional rows={2} value={m.body} onChange={(body) => setM({ body })} width="100%" />
+        </div>
+      );
+    }
+  }
+}
+
+export const canShareFiles =
+  typeof navigator !== "undefined" &&
+  matchMedia("(pointer: coarse)").matches &&
+  !!navigator.canShare?.({ files: [new File([""], "x.png", { type: "image/png" })] });
+
+
+/** Download, with format, size and copy in its menu; it sits in the top bar. */
+export function Download(p: Props & { onCopied: () => void; onRebuild: () => void }) {
+  const s = p.settings;
+  const animated = isAnimated(p);
+  const building = animated && (p.gif.phase === "waiting" || p.gif.phase === "building");
+  const failed = animated && p.gif.phase === "error";
+  // after Cancel there is no GIF yet: the button makes it again
+  const stopped = animated && p.gif.phase === "idle";
+  const ready = !!p.shown && p.text !== null && !building && !p.busy;
+  const label = failed
+    ? "Couldn't make the GIF"
+    : building
+      ? "Making the GIF"
+      : stopped
+        ? "Make the GIF"
+        : canShareFiles
+          ? "Save or share"
+          : `Download ${animated ? "GIF" : s.format.toUpperCase()}`;
+  return (
+    <ButtonGroup label="Download">
+      <Button
+        label={label}
+        variant="primary"
+        size="sm"
+        isLoading={building}
+        isDisabled={failed || (!ready && !building && !stopped)}
+        onClick={stopped ? p.onRebuild : p.onDownload}
+      />
+      <DropdownMenu
+        button={{ label: "Download options", variant: "primary", size: "sm", isIconOnly: true, icon: <Icon icon="chevronDown" size="sm" /> }}
+        placement="below"
+        alignment="end"
+        menuWidth={220}
+        menuMaxHeight={520}
+      >
+        {!animated && (
+          <>
+            <DropdownMenuGroup title="Format">
+              <DropdownMenuRadioGroup label="Format" value={s.format} onChange={(f) => p.set({ format: f as Format })}>
+                <DropdownMenuRadioItem value="png" label="PNG" />
+                <DropdownMenuRadioItem value="svg" label="SVG" description="Sharp at any size, for print" />
+                <DropdownMenuRadioItem value="jpeg" label="JPEG" />
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+            <DropdownMenuDivider />
+          </>
+        )}
+        <DropdownMenuGroup title="Size">
+          <DropdownMenuRadioGroup label="Size" value={effectiveSize(s)} onChange={(size) => p.set({ size: size as Size })}>
+            {(["S", "M", "L"] as Size[]).map((v) => (
+              <DropdownMenuRadioItem key={v} value={v} label={sizeLabel[v]} />
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        {!animated && s.format === "png" && (
+          <>
+            <DropdownMenuDivider />
+            <DropdownMenuItem
+              label="Copy image"
+              icon={<Icon icon="copy" size="sm" />}
+              isDisabled={!p.shown || p.text === null}
+              onClick={async () => {
+                if (await p.onCopy()) p.onCopied();
+              }}
+            />
+          </>
+        )}
+      </DropdownMenu>
+    </ButtonGroup>
+  );
+}

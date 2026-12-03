@@ -1,0 +1,4 @@
+/* Layer order, declared before any stylesheet loads. The site's own styles sit
+   below Astryx's component layer, so an Astryx component always wins over a
+   site rule; `app-over` (last) is for deliberate overrides of an Astryx part. */
+@layer reset, app, astryx-base, astryx-theme, app-over;
