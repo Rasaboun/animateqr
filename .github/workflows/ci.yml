@@ -2,9 +2,9 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+    paths-ignore: ["**/*.md", "docs/**", "site/**", ".github/workflows/site.yml"]
   pull_request:
-    paths-ignore: ["**/*.md", "docs/**", "site/**"]
+    paths-ignore: ["**/*.md", "docs/**", "site/**", ".github/workflows/site.yml"]
 
 # A new push to a pull request cancels the run it supersedes. Pushes to main
 # always finish: main is where the macOS Rust tests run.
@@ -193,8 +193,8 @@ jobs:
       - run: crates/animateqr-wasm/scripts/build-npm.sh
       - run: node crates/animateqr-wasm/test/smoke.mjs
       # The website builds against the package just made, so a library change
-      # that breaks it fails here. Changes to site/ alone don't run CI (see
-      # paths-ignore above): check those locally with npm run build && npm test.
+      # that breaks it fails here. Changes to site/ alone skip this workflow (see
+      # paths-ignore above) and run the Linux-only Site workflow (site.yml).
       - uses: actions/setup-node@v7
         with:
           node-version: 22
