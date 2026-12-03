@@ -1,0 +1,3 @@
+[run]
+# run vite, vitest and tsc on bun itself rather than Node, here and in CI
+bun = true

@@ -2,9 +2,20 @@
 
 Project-specific guidance for AI coding agents.
 
+## This site
+
+- Use bun, not npm: `bun run wasm` (first time), `bun run dev`, `bun run build`, `bun run test`.
+  `bun test` is bun's own test runner and skips the vitest tests: use `bun run test`.
+  `bunfig.toml` runs the tools on bun's runtime, as CI does.
+- The site depends on the library's npm package, `../crates/animateqr-wasm/pkg` (`file:`). bun
+  copies it into `node_modules`, so after changing the library run `bun run wasm` (rebuild, then
+  `bun install`).
+- Changes to `site/` alone run only the Site workflow in CI (Linux). Run
+  `bun run build && bun run test` before pushing.
+
 <!-- ASTRYX:START -->
 Astryx v0.7.17 · 174 components
-CLI: run every command as `npx astryx <cmd>` (shown below as `astryx ...`).
+CLI: run every command as `bunx astryx <cmd>` (shown below as `astryx ...`).
 
 SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
   import "@astryxdesign/core/reset.css";

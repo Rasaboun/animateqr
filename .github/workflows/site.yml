@@ -28,14 +28,14 @@ jobs:
           tool: wasm-pack
       # the website depends on the npm package built from crates/animateqr-wasm
       - run: crates/animateqr-wasm/scripts/build-npm.sh
-      - uses: actions/setup-node@v7
+      # bun at the version in site/package.json (packageManager); site/bunfig.toml
+      # runs the tools on bun too, so this needs no Node
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - run: npm ci --no-audit --no-fund
+          bun-version-file: site/package.json
+      - run: bun install --frozen-lockfile
         working-directory: site
-      - run: npm run build
+      - run: bun run build
         working-directory: site
-      - run: npm test
+      - run: bun run test
         working-directory: site

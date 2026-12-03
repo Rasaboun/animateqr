@@ -195,14 +195,14 @@ jobs:
       # The website builds against the package just made, so a library change
       # that breaks it fails here. Changes to site/ alone skip this workflow (see
       # paths-ignore above) and run the Linux-only Site workflow (site.yml).
-      - uses: actions/setup-node@v7
+      # bun at the version in site/package.json (packageManager); site/bunfig.toml
+      # runs the tools on bun too, so this needs no Node
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: site/package-lock.json
-      - run: npm ci --no-audit --no-fund
+          bun-version-file: site/package.json
+      - run: bun install --frozen-lockfile
         working-directory: site
-      - run: npm run build
+      - run: bun run build
         working-directory: site
-      - run: npm test
+      - run: bun run test
         working-directory: site

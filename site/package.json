@@ -3,12 +3,13 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "wasm": "../crates/animateqr-wasm/scripts/build-npm.sh"
+    "wasm": "../crates/animateqr-wasm/scripts/build-npm.sh && bun install"
   },
   "dependencies": {
     "@astryxdesign/cli": "^0.7.17",
