@@ -22,7 +22,7 @@ import { type Media, MediaError, readMedia } from "./lib/media";
 import { type Settings, animatedOptions, defaultSettings, toOptions } from "./lib/settings";
 import { spring } from "./components/Controls";
 import { type ExampleCode, Intro } from "./components/Landing";
-import { About, TopBar } from "./components/Sections";
+import { About, GitHubLink, TopBar } from "./components/Sections";
 import { type Note, type Sticker, Stickers } from "./components/Stickers";
 import { Dock, Download, type Fix, type GifState, type Shown, Stage, canShareFiles } from "./components/Studio";
 
@@ -452,6 +452,7 @@ export default function App() {
         <TopBar>
           {started && <Button label="Start over" variant="ghost" size="sm" onClick={startOver} />}
           <Button label="About" variant="ghost" size="sm" onClick={() => setAbout(true)} />
+          <GitHubLink />
           {started && <Download {...studio} onCopied={() => say({ text: "Copied" })} onRebuild={() => setGifRun((n) => n + 1)} />}
         </TopBar>
         {/* the page is the tool: the examples until there is a code, then the code */}

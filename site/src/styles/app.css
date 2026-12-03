@@ -629,10 +629,19 @@
     display: grid;
     gap: var(--spacing-6);
   }
-  .about a {
+  /* links in the text; the GitHub button is a link too, and keeps its own look */
+  .about :is(p, span) > a {
     color: inherit;
     text-decoration: underline;
     text-underline-offset: 2px;
+  }
+  .about-library {
+    display: grid;
+    justify-items: start;
+    gap: var(--spacing-3);
+  }
+  .about-library > p {
+    margin: 0;
   }
   .about-steps {
     margin: 0;
@@ -699,6 +708,16 @@
     }
     .tools > :last-child {
       margin-left: 0;
+    }
+  }
+}
+
+/* overrides of an Astryx part (see layers.css) */
+@layer app-over {
+  /* phones: no room beside Save or share, and GitHub stays in About (View on GitHub) */
+  @media (max-width: 699px) {
+    .topbar a[href^="https://github.com/"] {
+      display: none;
     }
   }
 }
