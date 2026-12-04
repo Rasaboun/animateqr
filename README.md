@@ -1,5 +1,9 @@
 # animateqr
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/header.gif" alt="An animated QR code for https://animateqr.com: a laughing frog moves inside the code">
+</p>
+
 QR codes that **scan**, **look good**, and **come out the same on every platform**.
 
 - **Basic codes:** clean QR codes as PNG, JPEG or SVG.
@@ -20,6 +24,23 @@ One Rust core, shipped as:
 | iOS, macOS (Swift) | Swift package `Animateqr` (`Animateqr-swift.zip` on each GitHub release) |
 | Android (Kotlin) | `animateqr.aar` on each GitHub release |
 | Command line | `animateqr-cli` (`cargo install animateqr-cli`) |
+
+## Examples
+
+Every code here reads as `https://animateqr.com`: try scanning one. Each row is one kind of code
+at three dot sizes, from more picture to more code (see [Dot size](#dot-size)).
+
+| | `dot_ratio` 0.3 | 0.55 (default) | 0.8 |
+|---|---|---|---|
+| **Art code** (PNG, from a picture) | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/picture-0.3.png" width="200" alt="Art QR code with a laughing face, dot ratio 0.3"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/picture-0.55.png" width="200" alt="Art QR code with a laughing face, dot ratio 0.55"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/picture-0.8.png" width="200" alt="Art QR code with a laughing face, dot ratio 0.8"> |
+| **Video code** (GIF, from a GIF) | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/video-0.3.gif" width="200" alt="Animated QR code with an egg frying in a pan, dot ratio 0.3"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/video-0.55.gif" width="200" alt="Animated QR code with an egg frying in a pan, dot ratio 0.55"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/video-0.8.gif" width="200" alt="Animated QR code with an egg frying in a pan, dot ratio 0.8"> |
+| **Video code, mono** (the code's two colours) | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/mono-0.3.gif" width="200" alt="Animated two-colour QR code with a bicycle, dot ratio 0.3"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/mono-0.55.gif" width="200" alt="Animated two-colour QR code with a bicycle, dot ratio 0.55"> | <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/mono-0.8.gif" width="200" alt="Animated two-colour QR code with a bicycle, dot ratio 0.8"> |
+
+Made with the CLI, for example
+`animateqr video https://animateqr.com -o pan.gif --gif cooking.gif --dark 3a2008 --dot-ratio 0.3`.
+To keep this page light the GIFs were then compressed with ffmpeg (fewer frames and colours);
+every file still passes `animateqr check`. Emoji: [Noto Emoji](https://googlefonts.github.io/noto-emoji-animation/)
+animations by Google, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), blended into the codes.
 
 ## Quick start
 
