@@ -8,6 +8,7 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Rasaboun/animateqr"
+homepage = "https://www.animateqr.com"
 authors = ["The animateqr contributors"]
 
 # Tests decode many images with rqrr, rxing and image; optimising dependencies

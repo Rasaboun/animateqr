@@ -14,5 +14,5 @@ echo '{ "type": "module" }' > pkg/web/package.json
 echo '{ "type": "commonjs" }' > pkg/node/package.json
 version=$(cargo pkgid | sed 's/.*[#@]//')
 sed "s/\"version\": \"0.0.0\"/\"version\": \"$version\"/" package.json > pkg/package.json
-cp ../../LICENSE-MIT ../../LICENSE-APACHE THIRD-PARTY-NOTICES pkg/
+cp ../../README.md ../../LICENSE-MIT ../../LICENSE-APACHE THIRD-PARTY-NOTICES pkg/
 echo "built npm package animateqr@$version in $(pwd)/pkg"

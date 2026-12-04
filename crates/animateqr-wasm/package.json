@@ -3,6 +3,8 @@
   "version": "0.0.0",
   "description": "QR codes that scan, look good, and come out the same everywhere: basic, art (picture blended in) and animated. WebAssembly build of the animateqr Rust crate.",
   "license": "MIT OR Apache-2.0",
+  "homepage": "https://www.animateqr.com",
+  "bugs": "https://github.com/Rasaboun/animateqr/issues",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Rasaboun/animateqr.git"
