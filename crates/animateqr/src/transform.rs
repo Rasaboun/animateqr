@@ -1119,9 +1119,9 @@ mod reference_tests {
         }
     }
 
-    // The plan's integer steps, worked by hand.
+    // The integer steps in docs/design.md (Picture preparation), worked by hand.
     #[test]
-    fn adjust_combined_follows_the_plans_integer_steps() {
+    fn adjust_combined_follows_the_designs_integer_steps() {
         let one = |v: u8, contrast: f32, brightness: f32| {
             let mut img = Image::from_rgba(1, 1, vec![v, v, v, 255]).unwrap();
             adjust(&mut img, contrast, brightness);

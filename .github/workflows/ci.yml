@@ -18,10 +18,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
-# Private-repo minutes cost money and macOS minutes count 10x, so: every job
-# has a time limit, Rust builds are cached, and the macOS Rust tests run only
-# on pushes to main (on pull requests the swift job already runs the native
-# macOS library against tests/cross_platform_hashes.txt).
+# CI is kept lean: every job has a time limit, Rust builds are cached, and
+# the macOS Rust tests run only on pushes to main (on pull requests the swift
+# job already runs the native macOS library against
+# tests/cross_platform_hashes.txt).
 jobs:
   lint:
     runs-on: ubuntu-latest

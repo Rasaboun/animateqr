@@ -1,6 +1,6 @@
-//! Memory budgets, measured with a counting allocator, so the savings of
-//! performance step A (no full-size picture copies, buffers reused between
-//! frames) cannot silently come back.
+//! Memory budgets, measured with a counting allocator, so the savings (no
+//! full-size picture copies, buffers reused between frames) cannot silently
+//! come back.
 use animateqr::*;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::Mutex;

@@ -263,13 +263,11 @@ and never fewer than one, so the writer's memory stays bounded whatever the thre
 Default-size codes never reach the budget and use every thread: for 300 pushed 720p frames, the
 peak is 15 MB on 8 threads (phone class) and 42 MB on 48. Larger codes are drawn on fewer
 threads once a batch would pass 64 MiB (above about 900 px on 11 threads, 1,200 px on 6): a
-1952 px code is drawn two frames at a time and peaks at 70 MB on any machine, where milestone 1
-peaked at 123 MB on 4 threads and 290 MB on 11, but is slower: 2.8 s for 22 frames, against
-1.5 to 2.1 s. A single frame over 64 MiB (above about 2,800 px) is drawn alone and needs its own size.
-Before performance step A, the writer allocated these buffers anew for every frame, and with
-`parallel` it kept each waiting frame at its pushed size (3.7 MB for 720p). The limits above are
-measured on 4 threads. To use fewer threads, run the calls inside your own rayon pool
-(`ThreadPool::install`) or set `RAYON_NUM_THREADS`.
+1952 px code is drawn two frames at a time and peaks at 70 MB on any machine, but is slower:
+2.8 s for 22 frames, where drawing them on every thread without the budget takes 0.9 to 1.65 s
+and 136 to 364 MB. A single frame over 64 MiB (above about 2,800 px) is drawn alone and needs its
+own size. The limits above are measured on 4 threads. To use fewer threads, run the calls inside
+your own rayon pool (`ThreadPool::install`) or set `RAYON_NUM_THREADS`.
 
 Speed-ups keep the output bytes identical: the shared hash file and the golden files pin them.
 
@@ -280,11 +278,10 @@ channel of the CPU.
 ## Releases and CI
 
 - **Versions:** 0.x until a full API review; `0.1.0` is the first release.
-- **Repository:** private until `0.1.0`.
 - **Releases:** pushing a version tag runs the release workflow. It tests and builds
   everything, then publishes to crates.io, then npm, then the GitHub release with the Swift
   package and the AAR.
-- **CI:** runs on pull requests and pushes to `main`. Because minutes are paid:
+- **CI:** runs on pull requests and pushes to `main`, and is kept lean:
   - every job has a time limit;
   - builds are cached;
   - a newer pull-request push cancels the older run;

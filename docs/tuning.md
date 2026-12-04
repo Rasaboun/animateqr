@@ -25,7 +25,7 @@ rxing) are never weakened to make a test pass.
 
 ## 2026-12-01: `dot_ratio` default 0.45 → 0.6; art codes need `module_px` ≥ 8
 
-- Found by the final review: the 0.45 default had only been tuned at `module_px` 8, but
+- Found: the 0.45 default had only been tuned at `module_px` 8, but
   `Style` accepts 4..=32. Most other sizes failed, and at 5 even `check()` failed on the
   undegraded image.
 - Measured: art codes that fail any check, out of 20 per cell (5 fixtures × colour/mono ×

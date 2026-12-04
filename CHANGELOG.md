@@ -16,5 +16,5 @@ First release.
 - Size limits on every untrusted input.
 - Same output bytes on every platform for the same version and input pixels.
 - Packages: Rust crate, npm package (WebAssembly), command-line tool, and a Swift package
-  (iOS, macOS) and Kotlin library (Android), generated with UniFFI, which replace the C library.
+  (iOS, macOS) and Kotlin library (Android), generated with UniFFI.
   The npm, Swift and Android packages ship the licence notices of the code compiled into them.

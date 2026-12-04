@@ -12,29 +12,12 @@ is the median in milliseconds, after one warm-up run.
 |---|---:|---:|---:|---|
 | `art_1200` | 12.7 | 17.9 | not run | ≤ 50 ms on a mid-range phone |
 | `art_redraw` | 5.7 | 6.7 | not run | ≤ 8 ms on a mid-range phone |
-| `gif_100x480` | 879 | 954 | not run | ≤ 5 s phone, ≤ 2 s one Lambda vCPU |
+| `gif_100x480` | 879 | 954 | not run | ≤ 5 s phone, ≤ 2 s one server vCPU |
 | `push_300x720p` | 2066 | 2983 | not run | none |
 | `basic_png` (reference) | 1.1 | 1.1 | not run | none |
 
-The Node column is from 2026-12-02, after performance step A (`89a91e5`). The Chromium column is
-from 2026-12-01, before it, and has not been rerun.
-
-## Performance step A
-
-Node 24.22, before (`252b161`) and after (`89a91e5`), run one after the other on the same Mac
-(load average about 7):
-
-| Scenario | before | after | change |
-|---|---:|---:|---:|
-| `art_1200` | 17.5 | 12.7 | −27% |
-| `art_redraw` | 5.8 | 5.7 | −2% |
-| `gif_100x480` | 970 | 879 | −9% |
-| `push_300x720p` | 3042 | 2066 | −32% |
-| `basic_png` (reference) | 1.1 | 1.1 | 0% |
-
-`art_redraw` barely moves: the picture is already code-area sized, so most of its time is the PNG
-decode and encode around the drawing, which step A does not change. WebAssembly has no threads,
-so it gets none of the `parallel` gains.
+The Node column is from 2026-12-02 (`89a91e5`). The Chromium column is from 2026-12-01, on older
+and slower code (`252b161`), and has not been rerun.
 
 ## What each scenario measures
 
