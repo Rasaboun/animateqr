@@ -1,7 +1,7 @@
 # animateqr
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/header.gif" alt="An animated QR code for https://animateqr.com: a laughing frog moves inside the code">
+  <img src="https://raw.githubusercontent.com/Rasaboun/animateqr/main/docs/readme/banner.webp" width="760" alt="Three QR codes for https://animateqr.com fanned out like cards: a laughing face, a frog that moves, and an egg frying in a pan">
 </p>
 
 QR codes that **scan**, **look good**, and **come out the same on every platform**.
