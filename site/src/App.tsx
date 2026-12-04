@@ -108,26 +108,31 @@ export default function App() {
   // ---------- example codes, made once ----------
   useEffect(() => {
     let live = true;
-    (async () => {
-      // one after another, in list order: each card appears once its GIF exists
-      for (const example of examples) {
+    // all at once, each card appearing once its code exists: the animated
+    // ones build side by side, each on a worker of its own
+    for (const example of examples) {
+      (async () => {
         const m = await exampleMedia(example);
         // StrictMode's first run ends here, before it reaches a worker
         if (!live) return;
         const s: Settings = { ...defaultSettings, look: "picture", dark: example.dark, light: "#ffffff", size: "M", dotRatio: 0.35 };
         const v6 = { version: 6 };
+        // animated cards at 9 px a square: 441 px still covers the largest side
+        // card at 2x density, for a third of the work of 16 px (stills are cheap)
+        const modulePx = m.kind === "frames" ? 9 : 16;
         let url: string;
         if (m.kind === "frames") {
           const f = m.source.frames(10, 10);
-          const g = await exampleGifFromFrames(EXAMPLE_TEXT, { ...animatedOptions({ ...s, look: "animated" }), ...v6 }, f.iter, f.total, f.delayMs, () => {});
+          const g = await exampleGifFromFrames(EXAMPLE_TEXT, { ...animatedOptions({ ...s, look: "animated" }), ...v6, modulePx }, f.iter, f.total, f.delayMs, () => {});
           url = blobUrl(g.bytes, "image/gif");
         } else {
           url = blobUrl((await makeStill(EXAMPLE_TEXT, { ...toOptions(s, m.picture), ...v6 })).bytes, "image/png");
         }
         if (!live) return;
-        setExampleCodes((xs) => xs.map((x) => (x.example.id === example.id ? { ...x, url } : x)));
-      }
-    })().catch((e) => console.error(e));
+        // the wave cuts the image into squares of this size, so it must match the image
+        setExampleCodes((xs) => xs.map((x) => (x.example.id === example.id ? { ...x, url, modulePx } : x)));
+      })().catch((e) => console.error(e));
+    }
     return () => {
       live = false;
     };

@@ -1,6 +1,7 @@
-// Main-thread side of the workers. Two workers: one for still codes (never
-// interrupted) and one for animated codes, which Cancel stops by terminating
-// it, since a running WebAssembly call can't be interrupted any other way.
+// Main-thread side of the workers: one for still codes (never interrupted),
+// one for animated codes, which Cancel stops by terminating it, since a
+// running WebAssembly call can't be interrupted any other way, and a
+// short-lived one per example GIF.
 import type { Options, ScanReport } from "animateqr";
 import type { Reply, Request } from "./worker";
 
@@ -53,10 +54,15 @@ class Lane {
 
   /** Stops whatever is running and starts a fresh worker. */
   restart() {
+    this.close();
+    this.spawn();
+  }
+
+  /** Stops whatever is running, for good. */
+  close() {
     this.worker.terminate();
     for (const p of this.pending.values()) p.reject(new Cancelled());
     this.pending.clear();
-    this.spawn();
   }
 }
 
@@ -64,9 +70,6 @@ export type Still = { bytes: Uint8Array; report: ScanReport };
 
 const still = new Lane();
 const motion = new Lane();
-// the page's examples get their own worker: a code someone is making never
-// waits behind them, and their frames never mix with its frames
-const showcase = new Lane();
 
 export async function makeStill(text: string, options: Options, format: "png" | "jpeg" = "png", quality = 92): Promise<Still> {
   const r = await still.call({ kind: format, text, options, quality });
@@ -120,7 +123,20 @@ const framesToGif = (lane: Lane) =>
     return r;
   };
 export const gifFromFrames = framesToGif(motion);
-export const exampleGifFromFrames = framesToGif(showcase);
+
+/**
+ * An example's GIF, on a worker of its own that closes when it is done: the
+ * examples build side by side, a code someone is making never waits behind
+ * them, and their frames never mix.
+ */
+export async function exampleGifFromFrames(...args: Parameters<typeof gifFromFrames>): Promise<Still> {
+  const lane = new Lane();
+  try {
+    return await framesToGif(lane)(...args);
+  } finally {
+    lane.close();
+  }
+}
 
 /** Stops the animated code being made, if any. */
 export const cancelMotion = () => motion.restart();
