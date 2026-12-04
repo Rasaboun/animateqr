@@ -265,15 +265,18 @@ export function Dock(p: Props) {
     };
   }, []);
   const open = p.text !== null || p.media !== null || engaged;
+  // on load the bar rises one step after the sentence (Landing.tsx), on the same spring
+  const rise = { ...spring, delay: 0.3 };
   return (
-    <div className="dock">
+    // the dock moves and its parts fade: a fading parent would cut the glass's blur off from the page
+    <motion.div className="dock" initial={{ y: 30 }} animate={{ y: 0 }} transition={rise}>
       <motion.div
         ref={panel}
         className="panel"
         data-open={open || undefined}
-        initial={false}
-        animate={{ maxWidth: open ? "60rem" : "40rem" }}
-        transition={reduce ? unfoldReduced : unfold}
+        initial={{ opacity: 0, maxWidth: open ? "60rem" : "40rem" }}
+        animate={{ opacity: 1, maxWidth: open ? "60rem" : "40rem" }}
+        transition={{ default: reduce ? unfoldReduced : unfold, opacity: rise }}
         onFocus={() => {
           clearTimeout(closing.current);
           setEngaged(true);
@@ -289,9 +292,11 @@ export function Dock(p: Props) {
       </motion.div>
       {/* folds away on the same spring: dropping out at once would jolt the page before the toolbar has grown */}
       <motion.div className="note-fold" aria-hidden={open} initial={false} animate={fold(!open, reduce)}>
-        <p className="note">Made and checked on your device. Nothing is uploaded.</p>
+        <motion.p className="note" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={rise}>
+          Made and checked on your device. Nothing is uploaded.
+        </motion.p>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
 

@@ -25,7 +25,10 @@ export function Intro({ examples, onExample }: { examples: ExampleCode[]; onExam
           <FanCard key={code.example.id} code={code} i={i} onPick={onExample} />
         ))}
       </div>
-      <h1 className="statement">Turn a picture, a GIF or a video into a QR code that scans.</h1>
+      {/* rises with the fan, one step after its last card */}
+      <motion.h1 className="statement" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ ...spring, delay: 0.05 * fanPose.length }}>
+        Turn a picture, a GIF or a video into a QR code that scans.
+      </motion.h1>
     </div>
   );
 }

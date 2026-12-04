@@ -462,7 +462,8 @@ export default function App() {
         </TopBar>
         {/* the page is the tool: the examples until there is a code, then the code */}
         <main className="stage">
-          <AnimatePresence mode="wait" initial={false}>
+          {/* entrances run on first load too: the page arrives the way it returns after Start over */}
+          <AnimatePresence mode="wait">
             {started ? (
               <motion.div key="code" className="stage-in" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>
                 <Stage {...studio} />
