@@ -719,6 +719,27 @@
       margin-left: 0;
     }
   }
+
+  /* a software keyboard covers the bottom of the screen but leaves the page's
+     viewport as it is (lib/keyboard.ts measures what is still in view): the page fits that,
+     so the browser has no reason to scroll the top bar and the field away. The
+     code takes what the fields leave; a form taller than the view (a contact)
+     runs on below and scrolls with the page. */
+  :root[data-keyboard] {
+    min-height: 0;
+  }
+  :root[data-keyboard] .app {
+    height: var(--keyboard-room);
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  :root[data-keyboard] .stage {
+    height: auto;
+  }
+  :root[data-keyboard] .dock {
+    /* the home indicator is under the keyboard */
+    padding-bottom: var(--spacing-2);
+  }
 }
 
 /* overrides of an Astryx part (see layers.css) */

@@ -11,6 +11,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { useKeyboardUp } from "../lib/keyboard";
 import { type Content, type Security, describe } from "../lib/content";
 import type { Media } from "../lib/media";
 import { type Ec, type Format, type Look, type Settings, type Size, effectiveSize, presets, sizeLabel, sizePx } from "../lib/settings";
@@ -249,6 +250,7 @@ export function Dock(p: Props) {
   const panel = useRef<HTMLDivElement>(null);
   const pressOnStarter = useRef(false);
   const reduce = useReducedMotion();
+  const keyboard = useKeyboardUp();
   useEffect(() => {
     // a press anywhere else on the page (the bar's menus and popovers render inside it)
     const down = (e: PointerEvent) => {
@@ -288,7 +290,8 @@ export function Dock(p: Props) {
         }}
       >
         <Composer {...p} />
-        <Tools {...p} open={open} />
+        {/* every field is in the composer: while typing, the keyboard would cover the tools anyway */}
+        <Tools {...p} open={open && !keyboard} />
       </motion.div>
       {/* folds away on the same spring: dropping out at once would jolt the page before the toolbar has grown */}
       <motion.div className="note-fold" aria-hidden={open} initial={false} animate={fold(!open, reduce)}>
