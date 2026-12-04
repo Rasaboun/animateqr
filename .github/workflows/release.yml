@@ -86,6 +86,8 @@ jobs:
   crates:
     needs: [verify, ios, android]
     runs-on: ubuntu-latest
+    # publishing waits for the owner's approval: the environment's required reviewer
+    environment: release
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -96,6 +98,7 @@ jobs:
   npm:
     needs: crates
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
