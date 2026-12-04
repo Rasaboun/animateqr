@@ -118,7 +118,11 @@ export function About({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange:
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">
             CC BY 4.0
           </a>
-          .
+          .{" "}
+          <a href="/licenses.txt" target="_blank" rel="noreferrer">
+            Licences
+          </a>{" "}
+          of the other code and fonts this page includes.
         </Text>
       </div>
     </Dialog>

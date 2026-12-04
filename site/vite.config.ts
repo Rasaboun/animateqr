@@ -11,4 +11,6 @@ export default defineConfig({
   optimizeDeps: { exclude: ["animateqr"] },
   server: { fs: { allow: [".", lib] } },
   worker: { format: "es" },
+  // the bundled npm packages' licences; scripts/licenses.sh adds what Vite does not see
+  build: { license: { fileName: "licenses.txt" } },
 });

@@ -6,7 +6,7 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && scripts/licenses.sh",
     "preview": "vite preview",
     "test": "vitest run",
     "wasm": "../crates/animateqr-wasm/scripts/build-npm.sh && bun install"
