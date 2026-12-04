@@ -628,6 +628,15 @@
   .about {
     display: grid;
     gap: var(--spacing-6);
+    /* the dialog's inner column clips at its max height (75dvh): this is the
+       part that scrolls, under the pinned header (as Astryx's LayoutContent) */
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* room for focus rings at the sides, which a scroll area clips; the text doesn't move */
+    padding-inline: var(--spacing-2);
+    margin-inline: calc(var(--spacing-2) * -1);
   }
   /* links in the text; the GitHub button is a link too, and keeps its own look */
   .about :is(p, span) > a {
