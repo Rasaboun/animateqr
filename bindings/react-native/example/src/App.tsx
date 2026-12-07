@@ -15,19 +15,26 @@ const host: Host = {
   sha256File: (uri) => hash(path(uri), 'sha256'),
 };
 
-// Runs the self-test once and shows the result; the ANIMATEQR_SELFTEST line in
-// the Metro log is what the checks read.
+// Runs the self-test once and shows the result. It also writes it to
+// animateqr-selftest.json in the cache directory, which scripts read from the
+// simulator or emulator (React Native no longer prints app logs in Metro).
 export default function App() {
   const [result, setResult] = useState<SelfTestResult | string>('running the self-test…');
   useEffect(() => {
+    // \u escapes keep the JSON ASCII, which btoa needs
+    const report = (summary: object) =>
+      host.writeBase64(
+        'animateqr-selftest.json',
+        btoa(JSON.stringify(summary).replace(/[^\x00-\x7f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`))
+      );
     runSelfTest(animateqr, host).then(
       (r) => {
-        console.log(`ANIMATEQR_SELFTEST ${JSON.stringify({ passed: r.passed.length, failed: r.failed })}`);
         setResult(r);
+        return report({ passed: r.passed.length, failed: r.failed });
       },
       (e) => {
-        console.log(`ANIMATEQR_SELFTEST ${JSON.stringify({ passed: 0, failed: [{ name: 'setup', detail: String(e) }] })}`);
         setResult(String(e));
+        return report({ passed: 0, failed: [{ name: 'setup', detail: String(e) }] });
       }
     );
   }, []);
