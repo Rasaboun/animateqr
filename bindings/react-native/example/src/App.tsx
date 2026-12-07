@@ -1,12 +1,18 @@
 import { Text, View, StyleSheet } from 'react-native';
-import { multiply } from 'animateqr-react-native';
-
-const result = multiply(3, 7);
+import { useEffect, useState } from 'react';
+import { generateSvg } from 'animateqr-react-native';
 
 export default function App() {
+  const [result, setResult] = useState('…');
+  useEffect(() => {
+    generateSvg('hello').then(
+      (svg) => setResult(`${svg.length} characters of SVG`),
+      (e) => setResult(String(e))
+    );
+  }, []);
   return (
     <View style={styles.container}>
-      <Text>Result: {result}</Text>
+      <Text>{result}</Text>
     </View>
   );
 }
