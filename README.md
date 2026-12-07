@@ -23,6 +23,7 @@ One Rust core, shipped as:
 | Browsers, workers, Node | `animateqr` on npm (WebAssembly, Promise-based) |
 | iOS, macOS (Swift) | Swift package `Animateqr` (`Animateqr-swift.zip` on each GitHub release) |
 | Android (Kotlin) | `animateqr.aar` on each GitHub release |
+| React Native, with Expo or without | `animateqr-react-native` on npm (from the next release) |
 | Command line | `animateqr-cli` (`cargo install animateqr-cli`) |
 
 ## Examples
@@ -151,6 +152,21 @@ keep what JNA looks up by name. Its native libraries are aligned for 16 KB memor
   longer, so call them off the main thread.
 - The Swift and Kotlin code is generated with [UniFFI](https://github.com/mozilla/uniffi-rs)
   from `crates/animateqr-ffi`; none of it is written by hand.
+
+### React Native
+
+```tsx
+import { check, generate } from 'animateqr-react-native';
+
+const uri = await generate('https://example.com', { art: { picture: photoUri } }); // a file:// URI
+const { passed } = await check(uri, 'https://example.com');
+// <Image source={{ uri }} />
+```
+
+The same options as the npm package; pictures and outputs are `file://` URIs. It works in Expo
+apps (development builds and EAS, not Expo Go) and in plain React Native apps, on React Native
+0.80 or later (Expo SDK 54 or later). It ships on npm from the next release; until then, build it from source as
+[`bindings/react-native/README.md`](bindings/react-native/README.md) explains.
 
 ### CLI
 

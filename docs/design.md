@@ -35,6 +35,7 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 | `animateqr-wasm` | browsers, workers, Node | npm `animateqr`. Every call returns a Promise |
 | `animateqr-ffi` | iOS and macOS (Swift), Android (Kotlin) | Swift package and Android AAR, attached to GitHub releases |
 | `animateqr-cli` | shell and scripts | `cargo install animateqr-cli` |
+| `animateqr-react-native` | React Native apps, with Expo or without | npm. A TurboModule over the Swift and Kotlin bindings, with their compiled files inside; files in and out as `file://` URIs |
 
 **Platform and dependency rules:**
 - **Rust:** edition 2024, minimum version 1.88.
@@ -279,8 +280,13 @@ channel of the CPU.
 
 - **Versions:** 0.x until a full API review; `0.1.0` is the first release.
 - **Releases:** pushing a version tag runs the release workflow. It tests and builds
-  everything, then publishes to crates.io, then npm, then the GitHub release with the Swift
-  package and the AAR.
+  everything, then publishes to crates.io, then npm (`animateqr`, then
+  `animateqr-react-native`), then the GitHub release with the Swift package and the AAR.
+  npm publishing uses trusted publishing: npm trusts the workflow, so there is no npm token.
+  The jobs that can publish to npm run no build code: they publish packages that earlier
+  jobs built and checked. npm can only trust a workflow for a package that already exists,
+  so a package not on npm yet is skipped with a notice: its first version is published by
+  hand from the run's artifacts, then the workflow is added as its trusted publisher.
 - **CI:** runs on pull requests and pushes to `main`, and is kept lean:
   - every job has a time limit;
   - builds are cached;

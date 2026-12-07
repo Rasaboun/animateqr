@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "animateqr Expo example",
+    "slug": "animateqr-expo-example",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.github.rasaboun.animateqr.expoexample"
+    },
+    "android": {
+      "predictiveBackGestureEnabled": false,
+      "package": "io.github.rasaboun.animateqr.expoexample"
+    },
+    "web": {},
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "static"
+          }
+        }
+      ]
+    ]
+  }
+}

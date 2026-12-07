@@ -9,9 +9,12 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# Order: check the tag, then test everything and build the native libraries,
-# and only then publish (crates.io, then npm, then the GitHub release), so a
-# failure never leaves a half-published release behind.
+# Order: check the tag, then test everything and build every package, and only
+# then publish (crates.io, then npm, then React Native, then the GitHub
+# release), so a failure never leaves a half-published release behind. The npm
+# jobs can mint publishing tokens (id-token: write), so they run no build code:
+# they download a package built by an earlier job and publish it.
+# src/__tests__/release.test.ts in bindings/react-native checks these rules.
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -22,6 +25,8 @@ jobs:
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "animateqr") | .version')
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+          rn=$(jq -r .version bindings/react-native/package.json)
+          test "v$rn" = "$GITHUB_REF_NAME" || { echo "animateqr-react-native is $rn, not ${GITHUB_REF_NAME#v}"; exit 1; }
 
   verify:
     needs: version
@@ -41,6 +46,10 @@ jobs:
       - run: wasm-pack test --node crates/animateqr-wasm
       - run: crates/animateqr-wasm/scripts/build-npm.sh
       - run: node crates/animateqr-wasm/test/smoke.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-package
+          path: crates/animateqr-wasm/pkg
 
   ios:
     needs: version
@@ -55,6 +64,14 @@ jobs:
         with:
           name: ios
           path: dist/Animateqr-swift.zip
+      # the React Native package's iOS files, unpacked here because it takes macOS
+      - run: |
+          bindings/react-native/scripts/vendor-ios.sh dist/Animateqr-swift.zip
+          bindings/react-native/scripts/check-vendored.sh --ios
+      - uses: actions/upload-artifact@v7
+        with:
+          name: react-native-ios
+          path: bindings/react-native/ios/vendor
 
   android:
     needs: version
@@ -83,8 +100,57 @@ jobs:
           name: android
           path: dist/animateqr.aar
 
+  # The React Native package, packed from the native files built above, before
+  # anything is published, so a packing failure stops the release in time.
+  react-native-pack:
+    needs: [ios, android]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bindings/react-native
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+          path: artifacts/android
+      - uses: actions/download-artifact@v8
+        with:
+          name: react-native-ios
+          path: bindings/react-native/ios/vendor
+      - run: |
+          scripts/vendor-android.sh ../../artifacts/android/animateqr.aar
+          scripts/check-vendored.sh --android
+      - run: yarn install --immutable
+      - name: Pack
+        run: |
+          npm pack
+          tarball=$(echo animateqr-react-native-*.tgz)
+          size=$(stat -c %s "$tarball")
+          echo "packed: $size bytes"
+          [ "$size" -le 30000000 ] || { echo "the package is over 30 MB"; exit 1; }
+          listing=$(tar tzf "$tarball")
+          for file in ios/vendor/Animateqr.swift \
+              ios/vendor/animateqrFFI.xcframework/Info.plist \
+              ios/vendor/animateqrFFI.xcframework/ios-arm64/animateqrFFI.framework/animateqrFFI \
+              ios/vendor/animateqrFFI.xcframework/ios-arm64_x86_64-simulator/animateqrFFI.framework/animateqrFFI \
+              android/libs/animateqr-bindings.jar android/generated-proguard.pro; do
+            grep -qxF "package/$file" <<< "$listing" || { echo "the package lacks $file"; exit 1; }
+          done
+          # one native library per Android ABI that build-android.sh builds
+          libs=$(grep -c '^package/android/src/main/jniLibs/[^/]*/libanimateqr_ffi.so$' <<< "$listing")
+          [ "$libs" -eq 3 ] || { echo "the package has $libs Android libraries, not 3"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: react-native-tarball
+          path: bindings/react-native/animateqr-react-native-*.tgz
+
   crates:
-    needs: [verify, ios, android]
+    needs: [verify, ios, android, react-native-pack]
     runs-on: ubuntu-latest
     # publishing waits for the owner's approval: the environment's required reviewer
     environment: release
@@ -95,27 +161,58 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
+  # npm trusted publishing: npm trusts this workflow, in this environment, for
+  # each package (set on npmjs.com), and the job proves who it is with its OIDC
+  # token, so there is no npm token to leak. Provenance is published with it.
+  # A package not on npm yet is skipped with a notice (npm can only trust a
+  # workflow for an existing package): see scripts/npm-publish-or-skip.sh.
   npm:
     needs: crates
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm install -g wasm-pack@0.15.1
-      - run: crates/animateqr-wasm/scripts/build-npm.sh
-      - run: npm publish ./crates/animateqr-wasm/pkg --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # trusted publishing needs npm 11.5.1 or later
+      - run: npm install -g npm@^11.5.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: npm-package
+          path: npm-package
+      - run: scripts/npm-publish-or-skip.sh npm-package
+
+  npm-react-native:
+    needs: npm
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@^11.5.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: react-native-tarball
+          path: react-native
+      - run: scripts/npm-publish-or-skip.sh react-native/animateqr-react-native-*.tgz
 
   github-release:
-    needs: npm
+    needs: npm-react-native
     runs-on: ubuntu-latest
     permissions:
       contents: write

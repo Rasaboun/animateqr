@@ -1,0 +1,42 @@
+ext.AnimateqrReactNative = [
+  minSdkVersion: 24,
+  compileSdkVersion: 36
+]
+
+ext.getExtOrDefault = { prop ->
+  if (rootProject.ext.has(prop)) {
+    return rootProject.ext.get(prop)
+  }
+
+  return AnimateqrReactNative[prop]
+}
+
+
+apply plugin: "com.android.library"
+
+if (project.extensions.findByName("kotlin") == null) {
+  apply plugin: "kotlin-android"
+}
+
+
+apply plugin: "com.facebook.react"
+
+android {
+  namespace "io.github.rasaboun.animateqr.reactnative"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+    // the R8 keep rules JNA needs, from the release's AAR
+    consumerProguardFiles "generated-proguard.pro"
+  }
+}
+
+// libs/ and src/main/jniLibs/ are unpacked from the release's animateqr.aar by
+// scripts/vendor-android.sh: a library module cannot depend on a local .aar.
+dependencies {
+  implementation "com.facebook.react:react-android"
+  implementation files("libs/animateqr-bindings.jar")
+  implementation "net.java.dev.jna:jna:5.19.1@aar"
+}

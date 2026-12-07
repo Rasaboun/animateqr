@@ -209,3 +209,86 @@ jobs:
         working-directory: site
       - run: bun run test
         working-directory: site
+
+  # The React Native package: its TypeScript tests (which include the device
+  # self-test's fixtures against tests/cross_platform_hashes.txt) and the plain
+  # example app built for Android against the x86_64 library. The self-test
+  # itself needs a device; it runs locally (bindings/react-native/README.md).
+  react-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # the example's Gradle wrapper jar must be one Gradle published
+      - uses: gradle/actions/wrapper-validation@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - run: crates/animateqr-ffi/scripts/build-android.sh --abi x86_64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # yarn at the version in package.json (packageManager)
+      - run: corepack enable
+      - name: Package
+        working-directory: bindings/react-native
+        run: |
+          scripts/vendor-android.sh ../../dist/animateqr.aar
+          scripts/check-vendored.sh --android
+          yarn install --immutable
+          yarn test
+          yarn typecheck
+          yarn prepare
+      - run: ./gradlew --no-daemon assembleDebug -PreactNativeArchitectures=x86_64
+        working-directory: bindings/react-native/example/android
+
+  # The plain example app built for the iOS simulator, from the same zip a
+  # release ships. Pushes to main only, like the macOS Rust tests.
+  react-native-ios:
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: crates/animateqr-ffi/scripts/build-apple.sh --zip
+      - run: |
+          bindings/react-native/scripts/vendor-ios.sh dist/Animateqr-swift.zip
+          bindings/react-native/scripts/check-vendored.sh --ios
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: yarn install --immutable
+        working-directory: bindings/react-native
+      # CocoaPods at the versions in the example's Gemfile.lock
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: bindings/react-native/example
+      - run: bundle exec pod install
+        working-directory: bindings/react-native/example/ios
+      - name: Build the example for the simulator
+        working-directory: bindings/react-native/example/ios
+        run: |
+          xcodebuild -workspace AnimateqrReactNativeExample.xcworkspace \
+            -scheme AnimateqrReactNativeExample -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tail -20
+          exit "${PIPESTATUS[0]}"
