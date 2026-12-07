@@ -283,6 +283,10 @@ channel of the CPU.
   everything, then publishes to crates.io, then npm (`animateqr`, then
   `animateqr-react-native`), then the GitHub release with the Swift package and the AAR.
   npm publishing uses trusted publishing: npm trusts the workflow, so there is no npm token.
+  The jobs that can publish to npm run no build code: they publish packages that earlier
+  jobs built and checked. npm can only trust a workflow for a package that already exists,
+  so a package not on npm yet is skipped with a notice: its first version is published by
+  hand from the run's artifacts, then the workflow is added as its trusted publisher.
 - **CI:** runs on pull requests and pushes to `main`, and is kept lean:
   - every job has a time limit;
   - builds are cached;
