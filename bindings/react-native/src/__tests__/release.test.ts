@@ -2,8 +2,10 @@
  * @jest-environment node
  * @jest-environment-options {"customExportConditions": ["node", "require"]}
  */
-import { describe, expect, it } from '@jest/globals';
-import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 
@@ -14,15 +16,14 @@ import { parse } from 'yaml';
 // before anything is published.
 type Step = { uses?: string; run?: string };
 type Job = { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] };
-const workflow = parse(
-  readFileSync(join(__dirname, '..', '..', '..', '..', '.github/workflows/release.yml'), 'utf8')
-) as { jobs: Record<string, Job> };
+const repo = join(__dirname, '..', '..', '..', '..');
+const workflow = parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8')) as { jobs: Record<string, Job> };
 const jobs = workflow.jobs;
 const needs = (job: Job) => [job.needs ?? []].flat();
 
 // all a publishing job may do: check out, set up npm, fetch a finished package, publish it
 const allowedUses = /^actions\/(checkout|setup-node|download-artifact)@/;
-const allowedRun = /^(npm install -g npm@\S+|scripts\/npm-publish-or-skip\.sh \S+.*)$/;
+const allowedRun = /^(npm install -g npm@\S+|scripts\/npm-publish-or-skip\.sh \S+)$/;
 
 describe('the release workflow', () => {
   const publishing = Object.entries(jobs).filter(([, job]) => job.permissions?.['id-token'] === 'write');
@@ -49,4 +50,43 @@ describe('the release workflow', () => {
     expect(pack).toContain('android/libs/animateqr-bindings.jar');
     expect(pack).toContain('libanimateqr_ffi.so');
   });
+});
+
+describe('scripts/npm-publish-or-skip.sh', () => {
+  // A stand-in npm on PATH: every package counts as published already, and
+  // publish packs instead, so the test sees which package npm would publish.
+  const dir = mkdtempSync(join(tmpdir(), 'npm-publish-or-skip-'));
+  const realNpm = execFileSync('sh', ['-c', 'command -v npm'], { encoding: 'utf8' }).trim();
+
+  beforeAll(() => {
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(
+      join(dir, 'bin', 'npm'),
+      '#!/bin/sh\ncase "$1" in\n  view) echo 1.0.0 ;;\n  publish) exec "$REAL_NPM" pack "$2" --dry-run --json --ignore-scripts ;;\n  *) exit 2 ;;\nesac\n'
+    );
+    chmodSync(join(dir, 'bin', 'npm'), 0o755);
+    mkdirSync(join(dir, 'npm-package'));
+    writeFileSync(join(dir, 'npm-package', 'package.json'), '{"name": "animateqr-publish-test", "version": "1.0.0"}');
+    mkdirSync(join(dir, 'react-native'));
+    execFileSync(realNpm, ['pack', './npm-package', '--pack-destination', 'react-native', '--ignore-scripts'], {
+      cwd: dir,
+      stdio: 'ignore',
+    });
+  });
+
+  // the arguments in the shape release.yml passes them: a bare directory name
+  // and a relative path, which npm would read as a registry name and a GitHub repo
+  it.each([['a package directory', 'npm-package'], ['a tarball', 'react-native/animateqr-publish-test-1.0.0.tgz']])(
+    'publishes %s from disk, not a namesake on npm or GitHub',
+    (_kind, target) => {
+      const out = execFileSync(join(repo, 'scripts/npm-publish-or-skip.sh'), [target], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, REAL_NPM: realNpm },
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      expect(JSON.parse(out)[0].name).toBe('animateqr-publish-test');
+    },
+    60_000
+  );
 });

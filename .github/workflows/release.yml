@@ -134,7 +134,10 @@ jobs:
           echo "packed: $size bytes"
           [ "$size" -le 30000000 ] || { echo "the package is over 30 MB"; exit 1; }
           listing=$(tar tzf "$tarball")
-          for file in ios/vendor/Animateqr.swift ios/vendor/animateqrFFI.xcframework/Info.plist \
+          for file in ios/vendor/Animateqr.swift \
+              ios/vendor/animateqrFFI.xcframework/Info.plist \
+              ios/vendor/animateqrFFI.xcframework/ios-arm64/animateqrFFI.framework/animateqrFFI \
+              ios/vendor/animateqrFFI.xcframework/ios-arm64_x86_64-simulator/animateqrFFI.framework/animateqrFFI \
               android/libs/animateqr-bindings.jar android/generated-proguard.pro; do
             grep -qxF "package/$file" <<< "$listing" || { echo "the package lacks $file"; exit 1; }
           done

@@ -7,6 +7,8 @@
 # Usage: scripts/npm-publish-or-skip.sh <package directory or tarball>
 set -euo pipefail
 target=${1:?usage: $0 <package directory or tarball>}
+# npm reads a bare name as a registry package and a/b as a GitHub repo
+[[ $target == /* ]] || target=./$target
 if [[ -d $target ]]; then
   manifest=$(cat "$target/package.json")
 else
