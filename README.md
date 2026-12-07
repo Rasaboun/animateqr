@@ -165,7 +165,7 @@ const { passed } = await check(uri, 'https://example.com');
 
 The same options as the npm package; pictures and outputs are `file://` URIs. It works in Expo
 apps (development builds and EAS, not Expo Go) and in plain React Native apps, on React Native
-0.76 or later. It ships on npm from the next release; until then, build it from source as
+0.80 or later (Expo SDK 54 or later). It ships on npm from the next release; until then, build it from source as
 [`bindings/react-native/README.md`](bindings/react-native/README.md) explains.
 
 ### CLI

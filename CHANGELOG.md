@@ -3,7 +3,7 @@
 ## Unreleased
 
 - `animateqr-react-native`: the library for React Native apps, with Expo or without (React
-  Native 0.76 or later, New Architecture). `generate`, `generateSvg`, `generateGif` and `check`
+  Native 0.80 or later, Expo SDK 54 or later, New Architecture). `generate`, `generateSvg`, `generateGif` and `check`
   with the npm package's options, files in and out as `file://` URIs, every call on a background
   thread. It wraps the Swift and Kotlin bindings and writes the same bytes as every other
   package.

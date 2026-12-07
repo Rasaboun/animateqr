@@ -16,7 +16,8 @@ animateqr package.
 
 ## Requirements
 
-- React Native 0.76 or later, with the New Architecture (tested on 0.88 and Expo SDK 58).
+- React Native 0.80 or later (Expo SDK 54 or later), with the New Architecture. Tested on 0.88
+  and Expo SDK 58.
 - iOS 15.1 or later, Android 7.0 (API 24) or later.
 - Expo apps need a development build; **Expo Go can't load it**, as with any library that has
   native code.
