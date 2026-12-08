@@ -247,7 +247,8 @@ allocation. The core crate has no `unsafe` code.
 Art and video codes build on the idea in
 [“Halftone QR Codes”](https://doi.org/10.1145/2508363.2508408) by Hung-Kuo Chu,
 Chia-Sheng Chang, Ruen-Rone Lee and Niloy J. Mitra (ACM Transactions on Graphics 32(6),
-SIGGRAPH Asia 2013). QR encoding follows ISO/IEC 18004.
+SIGGRAPH Asia 2013). QR encoding is done by [fast_qr](https://github.com/erwanvivien/fast_qr),
+which follows ISO/IEC 18004, and `check()` decodes with [rqrr](https://github.com/WanzenBug/rqrr).
 
 ## License
 
