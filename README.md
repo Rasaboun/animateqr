@@ -242,6 +242,13 @@ Pictures and GIFs are decoded with size limits (`Limits`: 4096 × 4096 per pictu
 1000 frames, 2 × 10⁹ pixels in total by default). These are checked before any large
 allocation. The core crate has no `unsafe` code.
 
+## Credits
+
+Art and video codes build on the idea in
+[“Halftone QR Codes”](https://doi.org/10.1145/2508363.2508408) by Hung-Kuo Chu,
+Chia-Sheng Chang, Ruen-Rone Lee and Niloy J. Mitra (ACM Transactions on Graphics 32(6),
+SIGGRAPH Asia 2013). QR encoding follows ISO/IEC 18004.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
