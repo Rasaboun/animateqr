@@ -2,13 +2,8 @@
 
 ## Unreleased
 
-- `animateqr-react-native`: the library for React Native apps, with Expo or without (React
-  Native 0.80 or later, Expo SDK 54 or later, New Architecture). `generate`, `generateSvg`, `generateGif` and `check`
-  with the npm package's options, files in and out as `file://` URIs, every call on a background
-  thread. It wraps the Swift and Kotlin bindings and writes the same bytes as every other
-  package.
-- npm packages are published with trusted publishing, without an npm token, and with
-  provenance.
+- npm packages are published by the release workflow with trusted publishing, without an npm
+  token, and with provenance (0.1.0 was published by hand).
 
 ## 0.1.0 (2026-12-04)
 
@@ -28,3 +23,8 @@ First release.
 - Packages: Rust crate, npm package (WebAssembly), command-line tool, and a Swift package
   (iOS, macOS) and Kotlin library (Android), generated with UniFFI.
   The npm, Swift and Android packages ship the licence notices of the code compiled into them.
+- `animateqr-react-native` (published 2026-12-08, with the 0.1.0 Swift and Kotlin libraries):
+  the library for React Native apps, with Expo or without (React Native 0.80 or later, Expo
+  SDK 54 or later, New Architecture). `generate`, `generateSvg`, `generateGif` and `check` with
+  the npm package's options, files in and out as `file://` URIs, every call on a background
+  thread. It writes the same bytes as every other package.
