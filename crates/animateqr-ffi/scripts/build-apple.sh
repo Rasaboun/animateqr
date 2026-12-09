@@ -25,7 +25,7 @@ cargo build -p animateqr-ffi --release --features bindgen --bin uniffi-bindgen
 
 pkg=bindings/apple
 work=target/apple-xcframework
-rm -rf "$work" "$pkg/animateqrFFI.xcframework" "$pkg/Sources/Animateqr"
+rm -rf "$work" "$pkg/animateqrFFI.xcframework" "$pkg/Sources/Animateqr/Animateqr.swift"
 mkdir -p "$work/gen" "$work/headers" "$work/ios-simulator" "$work/macos" "$pkg/Sources/Animateqr"
 target/release/uniffi-bindgen generate --library target/release/libanimateqr_ffi.dylib \
   --language swift --out-dir "$work/gen"
