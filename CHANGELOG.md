@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Swift: install by URL with Swift Package Manager (`https://github.com/Rasaboun/animateqr`),
+  from this release on.
+- Swift: a privacy manifest declaring file timestamp access (reason `C617.1`), for the `fstat`
+  that Rust's standard library references.
+- Releases start from the workflow (Run workflow, with the version), which tags them last.
 - npm packages are published by the release workflow with trusted publishing, without an npm
   token, and with provenance (0.1.0 was published by hand).
 

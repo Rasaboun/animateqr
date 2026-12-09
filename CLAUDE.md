@@ -24,4 +24,6 @@ through UniFFI; `animateqr-wasm` is the npm package. `site/` is the website. Des
 - CI skips changes to `*.md`, `docs/` and `site/`; `site/` runs only the Site workflow. macOS Rust tests and
   the React Native iOS build run on pushes to main only.
 - Release jobs that can publish (`id-token: write`) run no build code; `bindings/react-native/src/__tests__/release.test.ts` checks it.
+- Releases: Actions › Release › Run workflow on main with the version; the workflow pushes the `vX.Y.Z` tag
+  itself, last. Never push release tags by hand.
 - Commits: `type(scope): summary` with a prose body.
