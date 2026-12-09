@@ -19,7 +19,7 @@ path = "src/main.rs"
 doc = false
 
 [dependencies]
-animateqr = { path = "../animateqr", version = "0.1.0" }
+animateqr = { path = "../animateqr", version = "0.2.0" }
 clap = { version = "4", features = ["derive"] }
 
 [dev-dependencies]
