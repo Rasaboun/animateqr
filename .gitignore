@@ -13,3 +13,5 @@
 /bindings/android/build/
 /bindings/android/.gradle/
 /bindings/android/local.properties
+/.build/
+/.swiftpm/

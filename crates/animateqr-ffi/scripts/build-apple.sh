@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds the Swift package in bindings/apple: release static libraries for
 # iOS (device and simulator) and macOS, the Swift bindings UniFFI generates
-# from them, and animateqrFFI.xcframework. With --zip, also writes
-# dist/Animateqr-swift.zip for the GitHub release. With --test-slices, builds
+# from them, and animateqrFFI.xcframework, zipped for SwiftPM's binary target as
+# dist/animateqrFFI.xcframework.zip. With --zip, also writes the whole package
+# as dist/Animateqr-swift.zip for the GitHub release. With --test-slices, builds
 # only what the tests run on an Apple-silicon Mac (macOS arm64 and the arm64
 # iOS simulator), which keeps CI's macOS minutes down.
 # Needs Xcode and: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -63,6 +64,11 @@ for t in "${targets[@]}"; do
   lipo -archs "$pkg"/animateqrFFI.xcframework/$dir/$lib | grep -qw "$arch" ||
     { echo "missing $arch in the $dir slice"; exit 1; }
 done
+
+# SwiftPM's binary target wants the xcframework at the zip's root
+mkdir -p dist
+rm -f dist/animateqrFFI.xcframework.zip
+(cd "$pkg" && zip -qry "$OLDPWD/dist/animateqrFFI.xcframework.zip" animateqrFFI.xcframework)
 
 if $zip; then
   stage="$work/Animateqr"
