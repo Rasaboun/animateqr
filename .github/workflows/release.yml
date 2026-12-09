@@ -1,7 +1,13 @@
 name: Release
+# Started by hand: Actions › Release › Run workflow, on main, with the version.
+# The workflow pushes the vX.Y.Z tag itself, last.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, X.Y.Z (tagged vX.Y.Z)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -9,24 +15,35 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
-# Order: check the tag, then test everything and build every package, and only
-# then publish (crates.io, then npm, then React Native, then the GitHub
-# release), so a failure never leaves a half-published release behind. The npm
-# jobs can mint publishing tokens (id-token: write), so they run no build code:
-# they download a package built by an earlier job and publish it.
+# Order: check the version, then test everything and build every package, and
+# only then publish (crates.io, then npm, then React Native, then the Swift tag
+# and the GitHub release), so a failure never leaves a half-published release
+# behind. The npm jobs can mint publishing tokens (id-token: write), so they run
+# no build code: they download a package built by an earlier job and publish it.
+# The Swift tag comes last because SwiftPM reads the release zip's checksum from
+# the tagged Package.swift: scripts/swift-release.sh commits that manifest on
+# top of the released commit, and only that tag carries it. The version input
+# reaches scripts through env, never through ${{ }} inside a script.
 # src/__tests__/release.test.ts in bindings/react-native checks these rules.
 jobs:
   version:
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - name: Tag matches workspace version
+      - name: Version is X.Y.Z, released from main, not tagged yet, and the packages' version
         run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo "release from main, not $GITHUB_REF"; exit 1; }
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version '$VERSION' is not X.Y.Z"; exit 1; }
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null || status=$?
+          [[ $status == 2 ]] || { echo "v$VERSION is already tagged, or git ls-remote failed ($status)"; exit 1; }
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "animateqr") | .version')
-          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$version"; exit 1; }
+          test "$version" = "$VERSION" || { echo "the workspace is $version, not $VERSION"; exit 1; }
           rn=$(jq -r .version bindings/react-native/package.json)
-          test "v$rn" = "$GITHUB_REF_NAME" || { echo "animateqr-react-native is $rn, not ${GITHUB_REF_NAME#v}"; exit 1; }
+          test "$rn" = "$VERSION" || { echo "animateqr-react-native is $rn, not $VERSION"; exit 1; }
 
   verify:
     needs: version
@@ -60,10 +77,18 @@ jobs:
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,x86_64-apple-darwin
       - run: crates/animateqr-ffi/scripts/build-apple.sh --zip
+      # Swift users build from the xcframework zip: check it before publishing
+      - run: crates/animateqr-ffi/scripts/check-swift-release.sh dist/animateqrFFI.xcframework.zip
       - uses: actions/upload-artifact@v7
         with:
           name: ios
           path: dist/Animateqr-swift.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: swift-release
+          path: |
+            dist/animateqrFFI.xcframework.zip
+            bindings/apple/Sources/Animateqr/Animateqr.swift
       # the React Native package's iOS files, unpacked here because it takes macOS
       - run: |
           bindings/react-native/scripts/vendor-ios.sh dist/Animateqr-swift.zip
@@ -211,19 +236,30 @@ jobs:
           path: react-native
       - run: scripts/npm-publish-or-skip.sh react-native/animateqr-react-native-*.tgz
 
+  # Last: the Swift release commit and its tag, then the GitHub release whose
+  # zip the tagged Package.swift points at. Writes to the repository, so it
+  # runs no build code either. swift-release.sh succeeds without changes when
+  # the tag is already there with this zip, so a failed run can be re-run.
   github-release:
     needs: npm-react-native
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+      - run: scripts/swift-release.sh "$VERSION" artifacts/swift-release/dist/animateqrFFI.xcframework.zip artifacts/swift-release/bindings/apple/Sources/Animateqr/Animateqr.swift
+      - run: git push origin "v$VERSION"
       - uses: softprops/action-gh-release@v3
         with:
+          tag_name: v${{ inputs.version }}
           files: |
             artifacts/ios/Animateqr-swift.zip
+            artifacts/swift-release/dist/animateqrFFI.xcframework.zip
             artifacts/android/animateqr.aar
             bindings/THIRD-PARTY-NOTICES
+      - run: scripts/swift-release.sh --check-published "$VERSION"

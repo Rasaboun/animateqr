@@ -14,11 +14,16 @@ import { parse } from 'yaml';
 // id-token: write, which npm trusted publishing accepts) runs no build code:
 // any build tool or dependency running there could mint a publishing token.
 // And everything that can fail deterministically, packing included, finishes
-// before anything is published.
+// before anything is published. The Swift package's tag comes last of all:
+// SwiftPM reads the release zip's checksum from the tagged Package.swift.
 type Step = { uses?: string; run?: string };
 type Job = { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] };
 const repo = join(__dirname, '..', '..', '..', '..');
-const workflow = parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8')) as { jobs: Record<string, Job> };
+type Trigger = { inputs?: Record<string, { required?: boolean }> } | null;
+const workflow = parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8')) as {
+  on: Record<string, Trigger>;
+  jobs: Record<string, Job>;
+};
 const jobs = workflow.jobs;
 const needs = (job: Job) => [job.needs ?? []].flat();
 
@@ -50,6 +55,35 @@ describe('the release workflow', () => {
     expect(pack).toContain('ios/vendor/animateqrFFI.xcframework/Info.plist');
     expect(pack).toContain('android/libs/animateqr-bindings.jar');
     expect(pack).toContain('libanimateqr_ffi.so');
+  });
+
+  it('starts by hand with a version, never from a pushed tag', () => {
+    expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+    expect(workflow.on['workflow_dispatch']?.inputs?.['version']?.required).toBe(true);
+  });
+
+  it('never puts the version input straight into a script', () => {
+    for (const job of Object.values(jobs)) for (const step of job.steps) expect(step.run ?? '').not.toContain('${{');
+  });
+
+  it('releases from main only, after checking the version', () => {
+    const check = jobs['version']!.steps.map((s) => s.run ?? '').join('\n');
+    expect(check).toContain('refs/heads/main');
+    expect(check).toContain('git ls-remote');
+  });
+
+  it('tags the Swift release last, after every package is published', () => {
+    expect(needs(jobs['github-release']!)).toContain('npm-react-native');
+    // check-swift-release.sh (ios job) only checks; scripts/swift-release.sh tags
+    const tagging = Object.entries(jobs).filter(([, j]) => j.steps.some((s) => /git push|(^|\s)scripts\/swift-release\.sh/.test(s.run ?? '')));
+    expect(tagging.map(([name]) => name)).toEqual(['github-release']);
+  });
+
+  it('runs no build code in github-release, which can write to the repository', () => {
+    for (const step of jobs['github-release']!.steps) {
+      if (step.uses) expect(step.uses).toMatch(/^(actions\/(checkout|download-artifact)|softprops\/action-gh-release)@/);
+      if (step.run) expect(step.run.trim()).toMatch(/^(scripts\/swift-release\.sh .+|git push origin "v\$VERSION")$/);
+    }
   });
 });
 
