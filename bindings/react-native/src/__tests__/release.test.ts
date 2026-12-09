@@ -4,7 +4,8 @@
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from 'yaml';
@@ -89,4 +90,73 @@ describe('scripts/npm-publish-or-skip.sh', () => {
     },
     60_000
   );
+});
+
+describe('scripts/swift-release.sh', () => {
+  // A stand-in for GitHub: a bare origin.git, and clones of it holding the
+  // repo's root Package.swift and .gitignore, the files the script edits.
+  const dir = mkdtempSync(join(tmpdir(), 'swift-release-'));
+  const work = join(dir, 'work');
+  const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  const run = (cwd: string, ...args: string[]) =>
+    execFileSync(join(repo, 'scripts/swift-release.sh'), args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const clone = () => {
+    const to = mkdtempSync(join(dir, 'clone-'));
+    git(dir, 'clone', '-q', join(dir, 'origin.git'), to);
+    return to;
+  };
+
+  // what the release workflow does: tag 1.2.3 from a.zip, then push the tag
+  beforeAll(() => {
+    git(dir, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
+    mkdirSync(work);
+    git(work, 'init', '-q', '-b', 'main');
+    git(work, 'remote', 'add', 'origin', join(dir, 'origin.git'));
+    copyFileSync(join(repo, 'Package.swift'), join(work, 'Package.swift'));
+    copyFileSync(join(repo, '.gitignore'), join(work, '.gitignore'));
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'main');
+    git(work, 'push', '-q', 'origin', 'main');
+    writeFileSync(join(dir, 'a.zip'), 'zip one');
+    writeFileSync(join(dir, 'b.zip'), 'zip two');
+    writeFileSync(join(dir, 'Animateqr.swift'), '// generated');
+    run(work, '1.2.3', join(dir, 'a.zip'), join(dir, 'Animateqr.swift'));
+    git(work, 'push', '-q', 'origin', 'v1.2.3');
+  }, 30_000);
+
+  it('tags a commit whose Package.swift points at the zip by URL and checksum', () => {
+    const manifest = git(work, 'show', 'v1.2.3:Package.swift');
+    expect(manifest).toContain('url: "https://github.com/Rasaboun/animateqr/releases/download/v1.2.3/animateqrFFI.xcframework.zip"');
+    expect(manifest).toContain(`checksum: "${sha256('zip one')}"`);
+    expect(manifest).not.toContain('path: "bindings/apple/animateqrFFI.xcframework"');
+    expect(git(work, 'show', 'v1.2.3:bindings/apple/Sources/Animateqr/Animateqr.swift')).toBe('// generated');
+    expect(git(work, 'cat-file', '-t', 'v1.2.3')).toBe('tag');
+  });
+
+  it('re-runs cleanly once the tag is pushed, with the same zip', () => {
+    const fresh = clone();
+    run(fresh, '1.2.3', join(dir, 'a.zip'), join(dir, 'Animateqr.swift'));
+    expect(git(fresh, 'rev-parse', 'v1.2.3^{commit}')).toBe(git(work, 'rev-parse', 'v1.2.3^{commit}'));
+  });
+
+  it('refuses to re-tag a released version with a different zip', () => {
+    expect(() => run(clone(), '1.2.3', join(dir, 'b.zip'), join(dir, 'Animateqr.swift'))).toThrow();
+  });
+
+  it('fails without the local binary target, instead of tagging a path-based manifest', () => {
+    const fresh = clone();
+    writeFileSync(join(fresh, 'Package.swift'), '// swift-tools-version:5.9\n');
+    expect(() => run(fresh, '1.2.4', join(dir, 'a.zip'), join(dir, 'Animateqr.swift'))).toThrow();
+    expect(git(fresh, 'tag', '-l', 'v1.2.4')).toBe('');
+  });
+
+  it('refuses a version that is not X.Y.Z', () => {
+    expect(() => run(clone(), 'v1.2.5', join(dir, 'a.zip'), join(dir, 'Animateqr.swift'))).toThrow();
+  });
 });
