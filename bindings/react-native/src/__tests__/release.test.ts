@@ -140,9 +140,10 @@ describe('scripts/swift-release.sh', () => {
     }).trim();
   const run = (cwd: string, ...args: string[]) =>
     execFileSync(join(repo, 'scripts/swift-release.sh'), args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // shallow and without tags, as actions/checkout leaves the release job's clone
   const clone = () => {
     const to = mkdtempSync(join(dir, 'clone-'));
-    git(dir, 'clone', '-q', join(dir, 'origin.git'), to);
+    git(dir, 'clone', '-q', '--no-tags', '--depth', '1', `file://${join(dir, 'origin.git')}`, to);
     return to;
   };
 

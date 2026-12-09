@@ -296,6 +296,15 @@ channel of the CPU.
   jobs built and checked. npm can only trust a workflow for a package that already exists,
   so a package not on npm yet is skipped with a notice: its first version is published by
   hand from the run's artifacts, then the workflow is added as its trusted publisher.
+- **Repository settings the release depends on** (check them before a run: the tag is pushed
+  after crates.io and npm have published, so a refused push strands a half-done release):
+  - the `release` environment's deployment rules allow the `main` branch;
+  - the `Release tags` ruleset (`refs/tags/v*`) lets the workflow's `GITHUB_TOKEN` create
+    tags, and keeps blocking updates and deletions, which protect tags users have pinned;
+  - immutable releases stay off, or the job's asset upload needs a draft release first.
+  If the last job fails anyway, fix the cause and use "Re-run failed jobs": `swift-release.sh`
+  finds the tag it already pushed and goes on to the upload. "Re-run all jobs" stops at the
+  version check once the tag exists.
 - **CI:** runs on pull requests and pushes to `main`, and is kept lean:
   - every job has a time limit;
   - builds are cached;
