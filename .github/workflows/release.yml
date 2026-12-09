@@ -15,11 +15,19 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
 
+# One release at a time: a second run waits, and never cancels one that is publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 # Order: check the version, then test everything and build every package, and
 # only then publish (crates.io, then npm, then React Native, then the Swift tag
-# and the GitHub release), so a failure never leaves a half-published release
-# behind. The npm jobs can mint publishing tokens (id-token: write), so they run
-# no build code: they download a package built by an earlier job and publish it.
+# and the GitHub release), so a failure before publishing leaves nothing
+# half-published. If the last job fails after crates.io and npm published, fix
+# the cause and use "Re-run failed jobs": swift-release.sh finds the tag it
+# already pushed and goes on to the upload. The npm jobs can mint publishing
+# tokens (id-token: write), so they run no build code: they download a package
+# built by an earlier job and publish it.
 # The Swift tag comes last because SwiftPM reads the release zip's checksum from
 # the tagged Package.swift: scripts/swift-release.sh commits that manifest on
 # top of the released commit, and only that tag carries it. The version input
@@ -257,6 +265,8 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ inputs.version }}
+          # a renamed or missing asset fails the run instead of a release without it
+          fail_on_unmatched_files: true
           files: |
             artifacts/ios/Animateqr-swift.zip
             artifacts/swift-release/dist/animateqrFFI.xcframework.zip

@@ -16,12 +16,13 @@ import { parse } from 'yaml';
 // And everything that can fail deterministically, packing included, finishes
 // before anything is published. The Swift package's tag comes last of all:
 // SwiftPM reads the release zip's checksum from the tagged Package.swift.
-type Step = { uses?: string; run?: string };
+type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
 type Job = { needs?: string | string[]; permissions?: Record<string, string>; steps: Step[] };
 const repo = join(__dirname, '..', '..', '..', '..');
 type Trigger = { inputs?: Record<string, { required?: boolean }> } | null;
 const workflow = parse(readFileSync(join(repo, '.github/workflows/release.yml'), 'utf8')) as {
   on: Record<string, Trigger>;
+  concurrency?: { group?: string; 'cancel-in-progress'?: boolean };
   jobs: Record<string, Job>;
 };
 const jobs = workflow.jobs;
@@ -84,6 +85,16 @@ describe('the release workflow', () => {
       if (step.uses) expect(step.uses).toMatch(/^(actions\/(checkout|download-artifact)|softprops\/action-gh-release)@/);
       if (step.run) expect(step.run.trim()).toMatch(/^(scripts\/swift-release\.sh .+|git push origin "v\$VERSION")$/);
     }
+  });
+
+  it('fails the GitHub release when an asset path matches no file, instead of leaving it out', () => {
+    const release = jobs['github-release']!.steps.find((s) => s.uses?.startsWith('softprops/action-gh-release@'));
+    expect(release?.with?.['fail_on_unmatched_files']).toBe(true);
+  });
+
+  it('runs one release at a time, and never cancels one that is publishing', () => {
+    expect(workflow.concurrency?.group).toBeTruthy();
+    expect(workflow.concurrency?.['cancel-in-progress']).toBe(false);
   });
 });
 
