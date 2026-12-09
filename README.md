@@ -21,7 +21,7 @@ One Rust core, shipped as:
 |---|---|
 | Rust | `animateqr` on crates.io |
 | Browsers, workers, Node | `animateqr` on npm (WebAssembly, Promise-based) |
-| iOS, macOS (Swift) | Swift package `Animateqr` (`Animateqr-swift.zip` on each GitHub release) |
+| iOS, macOS (Swift) | Swift package `Animateqr`: `https://github.com/Rasaboun/animateqr` (0.2.0 or later) |
 | Android (Kotlin) | `animateqr.aar` on each GitHub release |
 | React Native, with Expo or without | `animateqr-react-native` on npm (from the next release) |
 | Command line | `animateqr-cli` (`cargo install animateqr-cli`) |
@@ -112,10 +112,19 @@ let gif = try writer.finish()
 ```
 
 Errors arrive as `AnimateqrError` (`.InvalidOption(message:)`, `.DataTooLong(message:)`, …),
-each with the library's own message. To use it, download `Animateqr-swift.zip` from a release,
-unzip it, and add the `Animateqr` folder as a local Swift package (in Xcode: File › Add Package
-Dependencies › Add Local). To build it yourself, run
-`crates/animateqr-ffi/scripts/build-apple.sh` (needs Xcode).
+each with the library's own message. To add it in Xcode, choose File › Add Package Dependencies,
+paste `https://github.com/Rasaboun/animateqr` and pick Up to Next Major Version from 0.2.0
+(0.1.0 shipped only as a zip). In a `Package.swift`:
+
+```swift
+.package(url: "https://github.com/Rasaboun/animateqr", from: "0.2.0"),
+// in the target's dependencies:
+.product(name: "Animateqr", package: "animateqr"),
+```
+
+The package carries a privacy manifest: it declares file timestamp access (reason `C617.1`),
+which Rust's standard library references, and no tracking or data collection. To build it
+yourself, run `crates/animateqr-ffi/scripts/build-apple.sh` (needs Xcode).
 
 ### Kotlin (Android)
 

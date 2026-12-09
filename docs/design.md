@@ -33,7 +33,7 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 |---|---|---|
 | `animateqr` | Rust; the core every other package wraps | crates.io |
 | `animateqr-wasm` | browsers, workers, Node | npm `animateqr`. Every call returns a Promise |
-| `animateqr-ffi` | iOS and macOS (Swift), Android (Kotlin) | Swift package and Android AAR, attached to GitHub releases |
+| `animateqr-ffi` | iOS and macOS (Swift), Android (Kotlin) | Swift package installed by this repository's URL (each release tag carries its manifest); Android AAR attached to GitHub releases |
 | `animateqr-cli` | shell and scripts | `cargo install animateqr-cli` |
 | `animateqr-react-native` | React Native apps, with Expo or without | npm. A TurboModule over the Swift and Kotlin bindings, with their compiled files inside; files in and out as `file://` URIs |
 
@@ -201,7 +201,12 @@ This is integer and fixed-point maths only, so results are identical on every pl
 - **Calls are synchronous,** so apps call them off the main thread.
 - **Swift:**
   - module `Animateqr`, an XCFramework for iOS device, iOS simulator and macOS;
-  - minimums: iOS 15 and macOS 12.
+  - minimums: iOS 15 and macOS 12;
+  - installed by URL: the root `Package.swift` builds from the local XCFramework on `main`, and
+    each release tag's commit points it at that release's `animateqrFFI.xcframework.zip`;
+  - a privacy manifest declaring file timestamp access (`C617.1`): Rust's standard library
+    references `fstat` in its panic-backtrace code. React Native apps get the same entry from
+    React-Core.
 - **Kotlin:**
   - package `io.github.rasaboun.animateqr`, minimum Android API 24;
   - an AAR with native libraries for arm64-v8a, armeabi-v7a and x86_64, each aligned for
@@ -279,9 +284,13 @@ channel of the CPU.
 ## Releases and CI
 
 - **Versions:** 0.x until a full API review; `0.1.0` is the first release.
-- **Releases:** pushing a version tag runs the release workflow. It tests and builds
-  everything, then publishes to crates.io, then npm (`animateqr`, then
-  `animateqr-react-native`), then the GitHub release with the Swift package and the AAR.
+- **Releases:** started by hand: Actions › Release › Run workflow on `main`, with the version.
+  It tests and builds everything, then publishes to crates.io, then npm (`animateqr`, then
+  `animateqr-react-native`), then, last, tags the release and creates the GitHub release with
+  the Swift zips and the AAR. The tag comes last because SwiftPM reads the release zip's
+  checksum from the tagged `Package.swift`, and the zip only exists after the build:
+  `scripts/swift-release.sh` commits that manifest and the generated Swift on top of the
+  released commit and tags it `vX.Y.Z`.
   npm publishing uses trusted publishing: npm trusts the workflow, so there is no npm token.
   The jobs that can publish to npm run no build code: they publish packages that earlier
   jobs built and checked. npm can only trust a workflow for a package that already exists,

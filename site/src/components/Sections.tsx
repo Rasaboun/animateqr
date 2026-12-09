@@ -105,7 +105,7 @@ export function About({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange:
           </Text>
           <CodeBlock code={install} language="bash" title="Install" hasLanguageLabel={false} size="sm" width="100%" />
           <Text as="p" type="supporting" color="secondary">
-            For Swift (iOS, macOS) and Kotlin (Android), download the package from a GitHub release.
+            For Swift (iOS, macOS), add the GitHub URL as a package in Xcode. For Kotlin (Android), download the AAR from a GitHub release.
           </Text>
           <Button label="View on GitHub" href={repo} target="_blank" rel="noreferrer" icon={<GitHubMark />} />
         </section>
