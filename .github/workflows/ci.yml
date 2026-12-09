@@ -85,8 +85,10 @@ jobs:
           [ -n "$aligns" ] && for a in $aligns; do (( a >= 16384 )) || exit 1; done
       - run: cargo check -p animateqr-ffi --target aarch64-apple-ios
 
-  # The generated Swift bindings on macOS, then on an iOS simulator. Only
-  # the two slices the tests run on are built; the release builds all five.
+  # The generated Swift bindings on macOS, then on an iOS simulator, then the
+  # package built as Swift users get it, from the xcframework zip a release
+  # publishes. Only the two slices the tests run on are built; the release
+  # builds all five.
   swift:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -98,6 +100,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: crates/animateqr-ffi/scripts/build-apple.sh --test-slices
       - run: crates/animateqr-ffi/scripts/test-apple.sh
+      - run: crates/animateqr-ffi/scripts/check-swift-release.sh dist/animateqrFFI.xcframework.zip
 
   # The generated Kotlin bindings on the JVM, against a Linux host build.
   kotlin-jvm:
