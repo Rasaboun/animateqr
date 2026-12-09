@@ -59,7 +59,7 @@ checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
 name = "animateqr"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "color_quant",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "animateqr-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "animateqr",
  "assert_cmd",
@@ -90,7 +90,7 @@ dependencies = [
 
 [[package]]
 name = "animateqr-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "animateqr",
  "gif 0.14.2",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "animateqr-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "animateqr",
  "js-sys",

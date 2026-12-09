@@ -24,13 +24,13 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
-animateqr = { path = "../animateqr", version = "0.1.0" }
+animateqr = { path = "../animateqr", version = "0.2.0" }
 # UniFFI is MPL-2.0: an owner-approved exception to the permissive-only rule
 # (docs/design.md, Licences).
 uniffi = "=0.33.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-animateqr = { path = "../animateqr", version = "0.1.0", features = ["parallel"] }
+animateqr = { path = "../animateqr", version = "0.2.0", features = ["parallel"] }
 
 [dev-dependencies]
 gif = "0.14"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 (2026-12-09)
+
 - Swift: install by URL with Swift Package Manager (`https://github.com/Rasaboun/animateqr`),
   from this release on.
 - Swift: a privacy manifest declaring file timestamp access (reason `C617.1`), for the `fstat`

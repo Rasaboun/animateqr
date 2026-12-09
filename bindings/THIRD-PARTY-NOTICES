@@ -946,7 +946,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 MIT License
 
 Used by:
-- animateqr 0.1.0, https://github.com/Rasaboun/animateqr
+- animateqr 0.2.0, https://github.com/Rasaboun/animateqr
 
 MIT License
 
@@ -975,7 +975,7 @@ SOFTWARE.
 MIT License
 
 Used by:
-- animateqr-ffi 0.1.0, https://github.com/Rasaboun/animateqr
+- animateqr-ffi 0.2.0, https://github.com/Rasaboun/animateqr
 - fast_qr 0.14.0, https://github.com/erwanvivien/fast_qr/
 - zune-core 0.4.12
 - zune-jpeg 0.4.21, https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
