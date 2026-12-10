@@ -22,30 +22,12 @@ export function GitHubLink() {
   return <Button label="AnimateQR on GitHub" isIconOnly variant="ghost" size="sm" href={repo} target="_blank" rel="noreferrer" icon={<GitHubMark />} />;
 }
 
-export function Mark({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden className="mark">
-      <rect x="1" y="1" width="22" height="22" rx="6" fill="currentColor" />
-      <g fill="none" stroke="var(--mark-ink)" strokeWidth="1.6">
-        <rect x="5" y="5" width="5" height="5" rx="1.2" />
-        <rect x="14" y="5" width="5" height="5" rx="1.2" />
-        <rect x="5" y="14" width="5" height="5" rx="1.2" />
-      </g>
-      <g fill="var(--mark-ink)">
-        <rect x="14" y="14" width="2" height="2" rx=".5" />
-        <rect x="17" y="17" width="2" height="2" rx=".5" />
-        <rect x="17" y="14" width="2" height="2" rx=".5" opacity=".55" />
-      </g>
-    </svg>
-  );
-}
-
 /** The bar across the top: the name, and whatever the page needs on the right. */
 export function TopBar({ children }: { children: ReactNode }) {
   return (
     <header className="topbar">
       <a href="/" className="wordmark" aria-label="AnimateQR home">
-        <Mark /> <span className="wordmark-text">AnimateQR</span>
+        <img src="/favicon.svg" width={24} height={24} alt="" /> <span className="wordmark-text">AnimateQR</span>
       </a>
       <div className="topbar-end">{children}</div>
     </header>

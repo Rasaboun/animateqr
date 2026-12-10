@@ -12,7 +12,6 @@
     --card-shadow: 0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)),
       0 10px 30px light-dark(rgb(0 0 0 / 0.1), rgb(0 0 0 / 0.5));
     --display: "Bricolage Grotesque Variable", var(--font-family-heading);
-    --mark-ink: var(--page);
     --bar-h: 3.5rem;
   }
   /* <Theme> marks <html> too, so the page paints there (its wrapper doesn't) */
@@ -83,10 +82,6 @@
     color: var(--color-text-primary);
     text-decoration: none;
   }
-  .mark {
-    color: var(--color-text-primary);
-  }
-
   .stage {
     container-type: size;
     /* the stage's height with the bar closed: the empty page sizes from it, not
