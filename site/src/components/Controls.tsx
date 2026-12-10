@@ -114,7 +114,7 @@ export function Disclosure({ title, children }: { title: string; children: React
   );
 }
 
-const typeOrder: ContentType[] = ["link", "text", "wifi", "contact", "email", "phone"];
+const typeOrder: ContentType[] = ["link", "text", "wifi", "contact", "email", "phone", "location"];
 
 /** The content-type menu. */
 export function ContentChip({ value, onChange }: { value: ContentType; onChange: (t: ContentType) => void }) {
@@ -138,6 +138,7 @@ const icons: Record<ContentType, string> = {
   contact: "M8 8a2.3 2.3 0 1 0 0-4.6A2.3 2.3 0 0 0 8 8Zm-4 4.8c.6-2 2.1-3 4-3s3.4 1 4 3",
   email: "M2.5 4.5h11v7h-11zM2.5 4.8 8 9l5.5-4.2",
   phone: "M5 2.5h2l1 2.5-1.3 1a6 6 0 0 0 3.3 3.3l1-1.3 2.5 1v2a1 1 0 0 1-1 1A10 10 0 0 1 4 3.5a1 1 0 0 1 1-1Z",
+  location: "M8 13.5s4.5-4 4.5-7.5a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.5 4.5 7.5ZM8 7.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z",
 };
 
 export function TypeIcon({ type }: { type: ContentType }) {

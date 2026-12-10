@@ -42,6 +42,7 @@ export const notes: Note[] = [
   { type: "phone", text: "+1 212 555 0142", fill: { phone: "+12125550142" }, side: "right", out: 1, y: 30, tilt: -6, paper: "#ffd84d", ink: "#3a2c00" },
   { type: "contact", text: "Alex Martin", fill: { contact }, side: "left", out: 1.5, y: 66, tilt: -5, paper: "#c8b6ff", ink: "#1f1147" },
   { type: "text", text: "Meet you at gate B", fill: { text: "Meet you at gate B" }, side: "right", out: 1, y: 66, tilt: 4, paper: "#ffb27a", ink: "#3a1a05" },
+  { type: "location", text: "Eiffel Tower", fill: { location: "48.8584, 2.2945" }, side: "left", out: 2, y: 79, tilt: 4, paper: "#ff9c94", ink: "#400d0a" },
 ];
 
 const land = (tilt: number, delay: number) => ({

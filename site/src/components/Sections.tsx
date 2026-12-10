@@ -35,7 +35,7 @@ export function TopBar({ children }: { children: ReactNode }) {
 }
 
 const steps = [
-  "Type a link, or some text, a Wi-Fi network, a contact, an email or a phone number.",
+  "Type a link, or some text, a Wi-Fi network, a contact, an email, a phone number or a place on the map.",
   "Add a picture, a GIF or a video. Its colours become the dots of the code, and a GIF or a video makes a code that moves.",
   "Download it. Each code is read back first, by the same decoder that made it, so you know it scans.",
 ];

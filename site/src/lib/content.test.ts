@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Content, describe as say, emptyContent, encode, looksLikeLink, slug } from "./content";
+import { type Content, describe as say, emptyContent, encode, locationProblem, looksLikeLink, slug } from "./content";
 
 const c = (patch: Partial<Content>): Content => ({ ...emptyContent, ...patch });
 
@@ -76,6 +76,34 @@ describe("email and phone", () => {
   it("writes a tel link without spaces", () => {
     expect(encode(c({ type: "phone", phone: "+33 6 12 34 56 78" }))).toBe("tel:+33612345678");
     expect(encode(c({ type: "phone", phone: " " }))).toBeNull();
+  });
+});
+
+describe("location", () => {
+  const geo = (location: string) => encode(c({ type: "location", location }));
+  it("writes a geo: URI from latitude, longitude as maps apps copy it", () => {
+    expect(geo("48.8584, 2.2945")).toBe("geo:48.8584,2.2945");
+    expect(geo(" -33.8568 151.2153 ")).toBe("geo:-33.8568,151.2153");
+    expect(geo("48.8584° N, 2.2945° E")).toBe("geo:48.8584,2.2945");
+    expect(geo("40.6892° S, 74.0445° W")).toBe("geo:-40.6892,-74.0445");
+  });
+  it("makes no code from anything else, or from a point off the Earth", () => {
+    expect(geo("")).toBeNull();
+    expect(geo("Eiffel Tower")).toBeNull();
+    expect(geo("48.8584")).toBeNull();
+    expect(geo("48,8584 2,2945")).toBeNull();
+    expect(geo("91, 2")).toBeNull();
+    expect(geo("48, 181")).toBeNull();
+  });
+  it("hints at the format only once the value can't become one", () => {
+    expect(locationProblem("")).toBeNull();
+    expect(locationProblem("48.8")).toBeNull();
+    expect(locationProblem("48.8584, ")).toBeNull();
+    expect(locationProblem("48.8584° N, 2")).toBeNull();
+    expect(locationProblem("-90, 180")).toBeNull();
+    expect(locationProblem("Eiffel Tower")).toMatch(/latitude and longitude/);
+    expect(locationProblem("48,8584 2,2945")).toMatch(/latitude and longitude/);
+    expect(locationProblem("95, 10")).toMatch(/-90 to 90/);
   });
 });
 

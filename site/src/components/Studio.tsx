@@ -12,7 +12,7 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextArea } from "@astryxdesign/core/TextArea";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useKeyboardUp } from "../lib/keyboard";
-import { type Content, type Security, describe } from "../lib/content";
+import { type Content, type Security, describe, locationProblem } from "../lib/content";
 import type { Media } from "../lib/media";
 import { type Ec, type Format, type Look, type Settings, type Size, effectiveSize, presets, sizeLabel, sizePx } from "../lib/settings";
 import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
@@ -61,6 +61,7 @@ const placeholders: Record<Content["type"], string> = {
   contact: "Add a name to see your code",
   email: "Add an email address to see your code",
   phone: "Add a phone number to see your code",
+  location: "Add a latitude and longitude, like 48.8584, 2.2945, to see your code",
 };
 
 const isAnimated = (p: Props) => p.settings.look === "animated" && !!p.media && p.media.kind !== "image";
@@ -478,6 +479,10 @@ function ContentFields({ content: c, setContent, onPaste, error }: FieldsProps) 
       return first(<TextArea label="Text" isLabelHidden rows={3} placeholder="Any text" value={c.text} onChange={(text) => setContent({ ...c, text })} status={status} width="100%" />);
     case "phone":
       return first(<TextInput label="Phone number" isLabelHidden type="tel" inputMode="tel" placeholder="+33 6 12 34 56 78" value={c.phone} onChange={(phone) => setContent({ ...c, phone })} status={status} width="100%" />);
+    case "location": {
+      const problem = locationProblem(c.location);
+      return first(<TextInput label="Latitude, longitude" isLabelHidden placeholder="48.8584, 2.2945" value={c.location} onChange={(location) => setContent({ ...c, location })} autoComplete="off" hasSpellCheck={false} status={problem ? { type: "error", message: problem } : status} width="100%" />);
+    }
     case "wifi": {
       const w = c.wifi;
       const setW = (patch: Partial<Content["wifi"]>) => setContent({ ...c, wifi: { ...w, ...patch } });
