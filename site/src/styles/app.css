@@ -659,7 +659,9 @@
     .app {
       height: auto;
       min-height: 100dvh;
-      grid-template-rows: auto auto auto;
+      /* spare height goes to the dock alone: shared out over every row, it shrank as the
+         toolbar unfolded and the code above slid up with it */
+      grid-template-rows: auto auto 1fr;
     }
     .topbar {
       position: sticky;
