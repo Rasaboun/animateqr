@@ -250,6 +250,7 @@ export function Dock(p: Props) {
   const closing = useRef(0);
   const panel = useRef<HTMLDivElement>(null);
   const pressOnStarter = useRef(false);
+  const pressInside = useRef(false);
   const reduce = useReducedMotion();
   const keyboard = useKeyboardUp();
   useEffect(() => {
@@ -257,9 +258,10 @@ export function Dock(p: Props) {
     const down = (e: PointerEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       pressOnStarter.current = !!t?.closest(".stickers, .fan");
-      if (!panel.current?.contains(t) && !pressOnStarter.current) setEngaged(false);
+      pressInside.current = !!panel.current?.contains(t);
+      if (!pressInside.current && !pressOnStarter.current) setEngaged(false);
     };
-    const up = () => (pressOnStarter.current = false);
+    const up = () => (pressOnStarter.current = pressInside.current = false);
     document.addEventListener("pointerdown", down);
     document.addEventListener("pointerup", up);
     return () => {
@@ -285,8 +287,11 @@ export function Dock(p: Props) {
           setEngaged(true);
         }}
         onBlur={(e: FocusEvent<HTMLDivElement>) => {
-          // null: the window lost focus, or a press on nothing (the listener above decides)
-          if (e.relatedTarget === null || pressOnStarter.current) return;
+          if (pressOnStarter.current) return;
+          // focus going nowhere stays in the bar when the window lost it or the press was inside
+          // the bar; a press elsewhere closes it (the listener above), and so does a phone
+          // keyboard's Done key, which comes with no press at all
+          if (e.relatedTarget === null && (!document.hasFocus() || pressInside.current)) return;
           closing.current = window.setTimeout(() => setEngaged(false));
         }}
       >
