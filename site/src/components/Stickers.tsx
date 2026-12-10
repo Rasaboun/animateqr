@@ -10,14 +10,18 @@ export type Sticker = { id: string; label: string; x: number; y: number; size: n
 /** Where each sticker sits, as the centre in % of the page; kept to the edges so the code stays clear. */
 export const stickers: Sticker[] = [
   { id: "waving-hand", label: "Waving hand", x: 7, y: 16, size: 6.5, tilt: -10, phone: "tl" },
+  { id: "gem", label: "Gem", x: 16, y: 22, size: 5, tilt: -8 },
   { id: "tulip", label: "Tulip", x: 5, y: 42, size: 7, tilt: 8 },
   { id: "tomato", label: "Tomato", x: 13, y: 59, size: 5.5, tilt: -12 },
   { id: "pizza", label: "Pizza", x: 5, y: 74, size: 5.5, tilt: 14, phone: "bl" },
   { id: "bicycle", label: "Bicycle", x: 16, y: 87, size: 6, tilt: -8 },
+  { id: "cactus", label: "Cactus", x: 5, y: 92, size: 5, tilt: -6 },
   { id: "rocket", label: "Rocket", x: 92, y: 15, size: 6.5, tilt: 12, phone: "tr" },
+  { id: "crystal-ball", label: "Crystal ball", x: 84, y: 22, size: 5, tilt: -8 },
   { id: "gift", label: "Gift", x: 94, y: 42, size: 6.5, tilt: -6 },
   { id: "camera", label: "Camera", x: 86, y: 58, size: 5.5, tilt: 10 },
   { id: "doughnut", label: "Doughnut", x: 94, y: 74, size: 5, tilt: -12, phone: "br" },
+  { id: "coffee", label: "Coffee", x: 74, y: 77, size: 5, tilt: 8 },
   { id: "rainbow", label: "Rainbow", x: 84, y: 87, size: 4.75, tilt: 18 },
 ];
 
