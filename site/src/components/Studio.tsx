@@ -167,7 +167,7 @@ function Tool({ label, children, className = "" }: { label: string; children: Re
 }
 
 /** The floating toolbar: every setting that changes the look, in one row. */
-export function Tools(p: Props & { open: boolean }) {
+export function Tools(p: Props & { open: boolean; covered: boolean }) {
   const { settings: s, set } = p;
   const reduce = useReducedMotion();
   return (
@@ -176,7 +176,8 @@ export function Tools(p: Props & { open: boolean }) {
     // clips, the toolbar inside keeps its padding.
     <motion.div
       className="tools-fold"
-      inert={!p.open}
+      // under a keyboard too: its arrows would move focus into a control the keys cover
+      inert={!p.open || p.covered}
       initial={false}
       animate={fold(p.open, reduce)}
     >
@@ -270,6 +271,10 @@ export function Dock(p: Props) {
     };
   }, []);
   const open = p.text !== null || p.media !== null || engaged;
+  // a keyboard neither folds the toolbar nor unfolds it: an open one stays open under the keys
+  // (app.css), a folded one unfolds once they have gone, not under them as the first letter makes a code
+  const [toolsOpen, setToolsOpen] = useState(open);
+  if (!keyboard && toolsOpen !== open) setToolsOpen(open);
   // on load the bar rises one step after the sentence (Landing.tsx), on the same spring
   const rise = { ...spring, delay: 0.3 };
   return (
@@ -296,8 +301,7 @@ export function Dock(p: Props) {
         }}
       >
         <Composer {...p} />
-        {/* every field is in the composer: while typing, the keyboard would cover the tools anyway */}
-        <Tools {...p} open={open && !keyboard} />
+        <Tools {...p} open={toolsOpen} covered={keyboard} />
       </motion.div>
       {/* folds away on the same spring: dropping out at once would jolt the page before the toolbar has grown */}
       <motion.div className="note-fold" aria-hidden={open} initial={false} animate={fold(!open, reduce)}>

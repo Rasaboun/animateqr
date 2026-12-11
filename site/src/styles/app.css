@@ -209,8 +209,9 @@
     container-type: inline-size;
     display: grid;
     justify-items: center;
-    /* on phones the page is at least one screen tall: spare height stays below */
-    align-content: start;
+    /* on phones the page is at least one screen tall: the bar sits at the bottom, under the
+       thumb, and opens upward into the spare height, as a sheet does, leaving the code still */
+    align-content: end;
     padding: var(--spacing-2) var(--spacing-5) calc(var(--spacing-6) + env(safe-area-inset-bottom));
   }
   /* glass over the tint: the colour shows through, the controls stay calm */
@@ -736,6 +737,17 @@
   :root[data-keyboard] .dock {
     /* the home indicator is under the keyboard */
     padding-bottom: var(--spacing-2);
+    /* and the toolbar with it: the field sits just above the keys, the glass runs on under them */
+    margin-bottom: calc(-1 * var(--tools-hang));
+  }
+  /* Dock (Studio.tsx) keeps the toolbar open or folded while the keys are up; this pins its height to
+     the one it had as they came (lib/keyboard.ts), so a fold caught mid-spring can't move the field */
+  :root[data-keyboard] .tools-fold {
+    height: var(--tools-hang) !important;
+  }
+  /* a gliding code is drawn at its old size: whole, not cut to the stage's new one */
+  :root[data-gliding] .stage {
+    overflow: visible;
   }
 }
 
