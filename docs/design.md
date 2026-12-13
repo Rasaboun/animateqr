@@ -143,8 +143,17 @@ This is integer and fixed-point maths only, so results are identical on every pl
 - **Memory:** frames are never all held at once, so memory is the same for 10 frames or 10,000.
 - **Palette:** each output frame has its own palette of up to 256 colours, from NeuQuant.
   - Slots 254 and 255 hold the exact dark and light colours, so QR dots never shift colour.
+  - Compact mode uses 64 colours. The closest palette entries are set to the
+    two exact QR colours. The studio enables this mode for animated codes.
   - Mono frames use a 2-colour palette.
   - There is no dithering.
+- In compact mode the encoder compares pixels by colour across local palettes.
+  When it saves bytes, it writes only the changed area and makes unchanged pixels
+  transparent. A one-pixel transparent frame holds a repeated frame's delay.
+- For generated GIFs of 10 MB or more, the studio offers a smaller download.
+  `fit_gif` samples the composited frames and adds skipped delays to the preceding
+  frame. It retries with fewer frames if the encoded result exceeds the budget.
+  The original remains available if the user cancels or the animation cannot fit.
 - **Delays:** milliseconds become hundredths of a second, `(ms + 5) / 10`, clamped to
   2..=65535. Browsers show delays under 2 as 10.
 
@@ -160,6 +169,10 @@ This is integer and fixed-point maths only, so results are identical on every pl
     miss those.
 - **Reading:** decoding uses `Limits::for_check()`, so the library's own largest codes can be
   read.
+- **Animation:** The studio runs `check_preview` on the rendered preview as the
+  dots change. It checks both the full image and a half-size copy. `check_gif`
+  repeats both checks on each composited frame of the download and stops at
+  the first failure. The warning reflects the decoder result at the chosen dot size.
 - **The CLI** checks every code it writes. When the check fails, it still writes the file,
   explains why, and exits with code 2.
 

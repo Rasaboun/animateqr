@@ -1,8 +1,8 @@
 // Main-thread side of the workers: one for still codes (never interrupted),
 // one for animated codes, which Cancel stops by terminating it, since a
-// running WebAssembly call can't be interrupted any other way, and a
-// short-lived one per example GIF.
+// running WebAssembly call can't be interrupted any other way.
 import type { Options, ScanReport } from "animateqr";
+import type { ScanResult } from "./settings";
 import type { Reply, Request } from "./worker";
 
 type Pending = {
@@ -66,7 +66,7 @@ class Lane {
   }
 }
 
-export type Still = { bytes: Uint8Array; report: ScanReport };
+export type Still = { bytes: Uint8Array; report: ScanResult };
 
 const still = new Lane();
 const motion = new Lane();
@@ -100,42 +100,32 @@ export async function gifFromGif(text: string, options: Options, gif: Uint8Array
   return r;
 }
 
+export async function fitAnimation(text: string, gif: Uint8Array, maxBytes: number): Promise<Still> {
+  const r = await motion.call({ kind: "fitGif", text, gif, maxBytes });
+  if (!("bytes" in r) || r.bytes.length > maxBytes) throw new Error("GIF exceeds size limit");
+  return r;
+}
+
 export type Frame = { rgba: Uint8ClampedArray; width: number; height: number };
 
 /** Builds a GIF from frames as they come, reporting progress after each frame. */
-const framesToGif = (lane: Lane) =>
-  async function (
-    text: string,
-    options: Options,
-    frames: AsyncIterable<Frame>,
-    total: number,
-    delayMs: number,
-    onProgress: (done: number, total: number) => void,
-  ): Promise<Still> {
-    await lane.call({ kind: "framesStart", text, options, total });
-    let done = 0;
-    for await (const f of frames) {
-      done++;
-      await lane.call({ kind: "frame", rgba: f.rgba, width: f.width, height: f.height, delayMs, done, total }, [f.rgba.buffer], onProgress);
-    }
-    const r = await lane.call({ kind: "framesFinish", text });
-    if (!("bytes" in r)) throw new Error("unexpected reply");
-    return r;
-  };
-export const gifFromFrames = framesToGif(motion);
-
-/**
- * An example's GIF, on a worker of its own that closes when it is done: the
- * examples build side by side, a code someone is making never waits behind
- * them, and their frames never mix.
- */
-export async function exampleGifFromFrames(...args: Parameters<typeof gifFromFrames>): Promise<Still> {
-  const lane = new Lane();
-  try {
-    return await framesToGif(lane)(...args);
-  } finally {
-    lane.close();
+export async function gifFromFrames(
+  text: string,
+  options: Options,
+  frames: AsyncIterable<Frame>,
+  total: number,
+  delayMs: number,
+  onProgress: (done: number, total: number) => void,
+): Promise<Still> {
+  await motion.call({ kind: "framesStart", text, options, total });
+  let done = 0;
+  for await (const f of frames) {
+    done++;
+    await motion.call({ kind: "frame", rgba: f.rgba, width: f.width, height: f.height, delayMs, done, total }, [f.rgba.buffer], onProgress);
   }
+  const r = await motion.call({ kind: "framesFinish", text });
+  if (!("bytes" in r)) throw new Error("unexpected reply");
+  return r;
 }
 
 /** Stops the animated code being made, if any. */

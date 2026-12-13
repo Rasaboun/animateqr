@@ -37,7 +37,7 @@ export function TopBar({ children }: { children: ReactNode }) {
 const steps = [
   "Type a link, or some text, a Wi-Fi network, a contact, an email, a phone number or a place on the map.",
   "Add a picture, a GIF or a video. Its colours become the dots of the code, and a GIF or a video makes a code that moves.",
-  "Download it. Each code is read back first, by the same decoder that made it, so you know it scans.",
+  "Check the scan result below your code before downloading it.",
 ];
 
 // JavaScript (browsers, workers, Node), Rust, and the command line
@@ -51,7 +51,7 @@ const faq = [
     q: "Will it scan when printed small?",
     a: "Choose the Large size for print and keep the code at least 2 cm wide. Bigger dots (More options) scan from further away.",
   },
-  { q: "Do animated codes scan?", a: "Yes. Every frame is a complete code, so a phone can read it at any moment. The first frame is checked before you download." },
+  { q: "Do animated codes scan?", a: "We check the GIF at full and half size and flag the first frame that fails. Bigger dots can help. Try the finished code with your phone at the distance you expect people to scan it." },
   { q: "Is it free?", a: "Yes." },
 ];
 

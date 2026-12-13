@@ -1,6 +1,5 @@
 import { type ClipboardEvent, type FocusEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import type { ScanReport } from "animateqr";
 import { Button } from "@astryxdesign/core/Button";
 import { ButtonGroup } from "@astryxdesign/core/ButtonGroup";
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuGroup, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem } from "@astryxdesign/core/DropdownMenu";
@@ -14,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useKeyboardUp } from "../lib/keyboard";
 import { type Content, type Security, describe, locationProblem } from "../lib/content";
 import type { Media } from "../lib/media";
-import { type Ec, type Format, type Look, type Settings, type Size, effectiveSize, presets, sizeLabel, sizePx } from "../lib/settings";
+import { type Ec, type Format, type Look, type ScanResult, type Settings, type Size, effectiveDots, effectiveSize, fileSize, gifBudget, presets, scanStatus, sizeLabel, sizePx } from "../lib/settings";
 import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
 import { PhotoPlus } from "./Landing";
 import { QrImage } from "./QrImage";
@@ -22,13 +21,13 @@ import { QrImage } from "./QrImage";
 export type Shown = {
   url: string;
   bytes: Uint8Array;
-  report: ScanReport;
+  report: ScanResult;
   modulePx: number;
   side: number;
   kind: "still" | "gif";
   wave: boolean;
 };
-export type GifState = { phase: "idle" | "waiting" | "building" | "ready" | "error"; done: number; total: number };
+export type GifState = { phase: "idle" | "waiting" | "building" | "fitting" | "ready" | "error"; done: number; total: number };
 export type Fix = "dots" | "contrast" | "ec";
 
 type Props = {
@@ -46,6 +45,8 @@ type Props = {
   error: string | null;
   gif: GifState;
   onCancelGif: () => void;
+  originalSize?: number;
+  onToggleFit: () => void;
   onDownload: () => void;
   onCopy: () => Promise<boolean>;
   onFix: (fix: Fix) => void;
@@ -69,9 +70,12 @@ const isAnimated = (p: Props) => p.settings.look === "animated" && !!p.media && 
 /** The code, centre stage, with its scan check underneath. */
 export function Stage(p: Props) {
   const s = p.shown;
-  const building = isAnimated(p) && p.gif.phase === "building";
+  const building = isAnimated(p) && (p.gif.phase === "building" || p.gif.phase === "waiting");
+  const verifying = p.gif.total > 0 && p.gif.done === p.gif.total;
+  const previewFailed = building && !p.checking && s?.kind === "still" && !s.report.passed;
+  const canFit = s?.kind === "gif" && (p.originalSize !== undefined || s.bytes.length >= gifBudget);
   return (
-    <div className="stage-code">
+    <div className="stage-code" data-animated={isAnimated(p) || undefined}>
       <div className="sheet">
         {/* while the first code is made the sheet stays blank: its pixels arrive on their own */}
         {s && p.text !== null ? (
@@ -87,31 +91,54 @@ export function Stage(p: Props) {
       </div>
       <div className="canvas-status">
         <AnimatePresence mode="popLayout" initial={false}>
-          {building ? (
+          {p.gif.phase === "fitting" ? (
+            <motion.div key="fitting" className="status-row" {...swap}>
+              <Spinner size="sm" aria-label="Compressing" />
+              <Text type="supporting">Reducing size and checking frames</Text>
+              <Button label="Cancel" size="sm" variant="ghost" onClick={p.onCancelGif} />
+            </motion.div>
+          ) : previewFailed ? (
+            <motion.div key="preview" className="status-row" {...swap}>
+              <ScanBadge report={s.report} checking={false} settings={p.settings} onFix={p.onFix} />
+              {p.gif.phase === "building" && <Button label="Cancel" variant="ghost" size="sm" onClick={p.onCancelGif} />}
+            </motion.div>
+          ) : building ? (
             <motion.div key="gif" className="gif-progress" {...swap}>
               <ProgressBar
-                label="Making the animated code"
+                label={verifying ? "Checking frames" : "Making the animated code"}
                 isLabelHidden
                 value={p.gif.done}
                 max={Math.max(1, p.gif.total)}
-                isIndeterminate={!p.gif.total}
+                isIndeterminate={!p.gif.total || verifying}
                 hasValueLabel
-                formatValueLabel={(v, m) => `Frame ${v} of ${m}`}
+                formatValueLabel={(v, m) => verifying ? "Checking frames" : `Frame ${v} of ${m}`}
               />
-              <Button label="Cancel" variant="ghost" size="sm" onClick={p.onCancelGif} />
+              {p.gif.phase === "building" && <Button label="Cancel" variant="ghost" size="sm" onClick={p.onCancelGif} />}
             </motion.div>
           ) : (
             <motion.div key="status" className="status-row" {...swap}>
               <ScanBadge
                 report={p.text === null ? null : (s?.report ?? null)}
                 checking={p.checking}
-                first={s?.kind === "gif"}
-                look={p.settings.look}
+                settings={p.settings}
                 onFix={p.onFix}
               />
-              {s && p.text !== null && (
+              {s && canFit && p.text !== null ? (
+                <section className="gif-fit" aria-label="GIF size">
+                  <Text type="supporting" color="secondary" hasTabularNumbers>
+                    {fileSize(s.bytes.length)} · {p.originalSize ? "Fewer frames" : "Fewer\u00a0frames, same duration"}
+                  </Text>
+                  <Button
+                    label={p.originalSize ? `Restore ${fileSize(p.originalSize)}` : "Fit under 10 MB"}
+                    size="sm"
+                    variant="secondary"
+                    onClick={p.onToggleFit}
+                  />
+                </section>
+              ) : s && p.text !== null && (
                 <Text type="supporting" color="secondary" hasTabularNumbers>
                   {s.side} × {s.side} px
+                  {s.kind === "gif" && ` · ${fileSize(s.bytes.length)}`}
                 </Text>
               )}
             </motion.div>
@@ -217,7 +244,7 @@ export function Tools(p: Props & { open: boolean; covered: boolean }) {
             <Slider
               hideLabel
               label="Dot size"
-              value={s.dotRatio}
+              value={effectiveDots(s)}
               min={0.2}
               max={1}
               step={0.01}
@@ -386,11 +413,10 @@ function More(p: Props) {
   );
 }
 
-function ScanBadge({ report, checking, first, look, onFix }: { report: ScanReport | null; checking: boolean; first: boolean; look: Look; onFix: (f: Fix) => void }) {
-  // a code and its check arrive together, so the last result stays up while
-  // the next one is made; the spinner only shows before the first one
-  const state = !report ? (checking ? "checking" : "none") : report.passed ? "ok" : "warn";
-  const fix: Fix = report?.lowContrast ? "contrast" : look !== "plain" ? "dots" : "ec";
+function ScanBadge({ report, checking, settings, onFix }: { report: ScanResult | null; checking: boolean; settings: Settings; onFix: (f: Fix) => void }) {
+  const status = checking || !report ? null : scanStatus(report);
+  const state = !status ? (checking ? "checking" : "none") : status.warning ? "warn" : "ok";
+  const fix: Fix = report?.lowContrast ? "contrast" : settings.look !== "plain" && effectiveDots(settings) < 1 ? "dots" : "ec";
   const fixLabel = { contrast: "Use more contrast", dots: "Use bigger dots", ec: "Use stronger error correction" }[fix];
   return (
     <motion.div layout className={`badge badge-${state}`} transition={spring} title={report?.decodedText ?? undefined}>
@@ -403,12 +429,12 @@ function ScanBadge({ report, checking, first, look, onFix }: { report: ScanRepor
           )}
           {state === "ok" && (
             <>
-              <Icon icon="success" size="sm" color="inherit" /> {first ? "First frame scans" : "Scans"}
+              <Icon icon="success" size="sm" color="inherit" /> {status?.label}
             </>
           )}
           {state === "warn" && (
             <>
-              <Icon icon="warning" size="sm" color="inherit" /> Might not scan
+              <Icon icon="warning" size="sm" color="inherit" /> {status?.label}
               <Button label={fixLabel} size="sm" variant="secondary" onClick={() => onFix(fix)} />
             </>
           )}
@@ -556,7 +582,7 @@ export const canShareFiles =
 export function Download(p: Props & { onCopied: () => void; onRebuild: () => void }) {
   const s = p.settings;
   const animated = isAnimated(p);
-  const building = animated && (p.gif.phase === "waiting" || p.gif.phase === "building");
+  const building = animated && (p.gif.phase === "waiting" || p.gif.phase === "building" || p.gif.phase === "fitting");
   const failed = animated && p.gif.phase === "error";
   // after Cancel there is no GIF yet: the button makes it again
   const stopped = animated && p.gif.phase === "idle";
@@ -564,7 +590,7 @@ export function Download(p: Props & { onCopied: () => void; onRebuild: () => voi
   const label = failed
     ? "Couldn't make the GIF"
     : building
-      ? "Making the GIF"
+      ? p.gif.phase === "fitting" ? "Compressing" : "Making the GIF"
       : stopped
         ? "Make the GIF"
         : canShareFiles

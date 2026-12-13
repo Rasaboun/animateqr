@@ -1,5 +1,30 @@
 // The studio's look settings and how they map to the library's options.
-import type { Options, Rgba } from "animateqr";
+import type { GifScanReport, Options, PreviewScanReport, Rgba, ScanReport } from "animateqr";
+
+export type ScanResult = ScanReport | PreviewScanReport | GifScanReport;
+
+// At 0.52 Apple Vision missed some frames that passed both decoder checks.
+export const animatedDots = 0.55;
+export const gifBudget = 10_000_000;
+
+export function fileSize(bytes: number) {
+  if (bytes < 1_000_000) return `${Math.ceil(bytes / 1000)} kB`;
+  // Avoid rounding a successful fit back up to the displayed limit.
+  if (bytes < gifBudget && bytes >= gifBudget - 50_000) return "Under 10 MB";
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+export function scanStatus(report: ScanResult) {
+  const n = "checkedFrames" in report ? report.checkedFrames : null;
+  if (report.passed) {
+    const label = n === null ? "Decoded" : n === 1 ? "Decoded 1 frame" : `Decoded all ${n} frames`;
+    return { warning: false, label };
+  }
+  if (report.lowContrast) return { warning: true, label: n ? `Low contrast in frame ${n}` : "Low contrast" };
+  const frame = n ? ` frame ${n}` : "";
+  const size = "failedAtHalfSize" in report && report.failedAtHalfSize ? " at half size" : "";
+  return { warning: true, label: `Can't decode${frame}${size}` };
+}
 
 export type Look = "plain" | "picture" | "animated";
 export type Size = "S" | "M" | "L";
@@ -12,7 +37,8 @@ export type Settings = {
   light: string;
   /** null: Medium for still codes, Small for animated ones. */
   size: Size | null;
-  dotRatio: number;
+  /** null keeps the look's default until the user moves the slider. */
+  dotRatio: number | null;
   contrast: number;
   brightness: number;
   mono: boolean;
@@ -30,8 +56,7 @@ export const defaultSettings: Settings = {
   dark: "#000000",
   light: "#ffffff",
   size: null,
-  // 0.4 scans in every stress test at the site's three sizes (8, 16, 24 px)
-  dotRatio: 0.4,
+  dotRatio: null,
   contrast: 1,
   brightness: 1,
   mono: false,
@@ -47,6 +72,7 @@ export const defaultSettings: Settings = {
 export const sizePx: Record<Size, number> = { S: 8, M: 16, L: 24 };
 export const sizeLabel: Record<Size, string> = { S: "Small", M: "Medium", L: "Large" };
 export const effectiveSize = (s: Settings): Size => s.size ?? (s.look === "animated" ? "S" : "M");
+export const effectiveDots = (s: Settings) => s.dotRatio ?? (s.look === "animated" ? animatedDots : 0.4);
 
 /** Light colour always clearly brighter than the dark one: the library refuses the rest. */
 export const presets = [
@@ -78,7 +104,7 @@ export function toOptions(s: Settings, picture?: Uint8Array): Options {
       contrast: s.contrast,
       brightness: s.brightness,
       color: s.mono ? "mono" : "color",
-      dotRatio: s.dotRatio,
+      dotRatio: effectiveDots(s),
     };
   }
   if (s.look === "animated") o.repeat = s.loop === "forever" ? undefined : s.loop === "once" ? 0 : 2;
@@ -87,9 +113,8 @@ export function toOptions(s: Settings, picture?: Uint8Array): Options {
 
 /** Options for an animated code: the frames are the pictures, so art has none. */
 export function animatedOptions(s: Settings): Options {
-  // keep the animated default size (Small) when borrowing the Picture options
-  const o = toOptions({ ...s, look: "picture", size: effectiveSize(s) }, new Uint8Array());
+  const o = toOptions({ ...s, look: "animated" }, new Uint8Array());
   delete o.art!.picture;
-  o.repeat = s.loop === "forever" ? undefined : s.loop === "once" ? 0 : 2;
+  o.compactGif = true;
   return o;
 }

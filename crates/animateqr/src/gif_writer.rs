@@ -11,6 +11,9 @@ use std::io::Write;
 pub struct GifOptions {
     /// How many times the animation repeats; `None` loops forever.
     pub repeat: Option<u16>,
+    /// Use up to 64 colours and reuse unchanged pixels across frames.
+    /// QR colours stay exact.
+    pub compact: bool,
     pub limits: Limits,
 }
 
@@ -27,6 +30,7 @@ pub struct GifWriter<W: Write> {
     code: Code,
     style: Style,
     art: ArtOptions,
+    previous: Option<PreviousFrame>,
     limits: Limits,
     encoder: gif::Encoder<W>,
     /// Prepared picture layers (code-area size) waiting to be drawn, up to
@@ -74,6 +78,7 @@ impl Renderer {
             code: code.clone(),
             style: style.clone(),
             art: art.clone(),
+            previous: options.compact.then(PreviousFrame::default),
             limits: options.limits,
             encoder,
             pending: Vec::new(),
@@ -148,16 +153,17 @@ impl<W: Write> GifWriter<W> {
         }
         let (code, style, art) = (&self.code, &self.style, &self.art);
         let mono = art.color == ColorMode::Mono;
+        let compact = self.previous.is_some();
         let draw = |(layer, delay_ms): &(Image, u32), slot: &mut (Image, Vec<u8>)| {
             compose_into(code, style, art, layer, &mut slot.0);
-            let palette = quantize(&slot.0, style, mono, &mut slot.1);
+            let palette = quantize(&slot.0, style, mono, compact, &mut slot.1);
             (palette, *delay_ms)
         };
         // With threads, each frame is also LZW-compressed on the batch's
         // threads instead of the writing one: `make_lzw_pre_encoded` makes
         // the same `lzw_encode` call as `write_frame`, so the bytes match.
         #[cfg(feature = "parallel")]
-        let frames: Vec<gif::Frame> = {
+        let frames: Vec<_> = {
             use rayon::prelude::*;
             let slots = self.slots.par_iter_mut();
             (self.pending.par_iter().zip(slots))
@@ -165,27 +171,136 @@ impl<W: Write> GifWriter<W> {
                     let (palette, delay_ms) = draw(item, slot);
                     let mut frame = gif_frame(side as u16, &slot.1, palette, delay_ms);
                     frame.make_lzw_pre_encoded();
-                    frame
+                    (frame, &slot.1)
                 })
                 .collect()
         };
         #[cfg(not(feature = "parallel"))]
-        let frames: Vec<gif::Frame> = (self.pending.iter().zip(&mut self.slots))
+        let frames: Vec<_> = (self.pending.iter().zip(&mut self.slots))
             .map(|(item, slot)| {
                 let (palette, delay_ms) = draw(item, slot);
-                gif_frame(side as u16, &slot.1, palette, delay_ms)
+                let mut frame = gif_frame(side as u16, &slot.1, palette, delay_ms);
+                if compact {
+                    frame.make_lzw_pre_encoded();
+                }
+                (frame, &slot.1)
             })
             .collect();
         let layers = self.pending.drain(..).map(|(layer, _)| layer.into_pixels());
         self.free_layers.extend(layers);
-        for frame in frames {
-            #[cfg(feature = "parallel")]
-            let written = self.encoder.write_lzw_pre_encoded_frame(&frame);
-            #[cfg(not(feature = "parallel"))]
-            let written = self.encoder.write_frame(&frame);
+        for (frame, indices) in frames {
+            let written = if let Some(previous) = &mut self.previous {
+                let patch = previous.patch(&frame, indices);
+                self.encoder
+                    .write_lzw_pre_encoded_frame(patch.as_ref().unwrap_or(&frame))
+            } else if cfg!(feature = "parallel") {
+                self.encoder.write_lzw_pre_encoded_frame(&frame)
+            } else {
+                self.encoder.write_frame(&frame)
+            };
             written.map_err(|e| Error::Encode(e.to_string()))?;
         }
         Ok(())
+    }
+}
+
+/// One byte per pixel plus the last local palette. An index can mean a
+/// different colour in each frame, so compare RGB before reusing a pixel.
+#[derive(Default)]
+struct PreviousFrame {
+    indices: Vec<u8>,
+    palette: Vec<u8>,
+}
+
+impl PreviousFrame {
+    fn patch(&mut self, full: &gif::Frame<'_>, indices: &[u8]) -> Option<gif::Frame<'static>> {
+        let palette = full.palette.as_ref().unwrap();
+        let patch = if self.indices.is_empty() {
+            self.indices.resize(indices.len(), 0);
+            None
+        } else {
+            self.difference(full, indices, palette)
+        };
+        self.indices.copy_from_slice(indices);
+        self.palette.clone_from(palette);
+        patch
+    }
+
+    fn difference(
+        &mut self,
+        full: &gif::Frame<'_>,
+        indices: &[u8],
+        palette: &[u8],
+    ) -> Option<gif::Frame<'static>> {
+        let width = full.width as usize;
+        let old = self.palette.as_chunks::<3>().0;
+        let new = palette.as_chunks::<3>().0;
+        let mut used = [false; 64];
+        let (mut left, mut top, mut right, mut bottom) = (width, full.height as usize, 0, 0);
+        // Reuse the old index buffer as scratch. 255 is outside the compact palette.
+        for (i, (prev, &next)) in self.indices.iter_mut().zip(indices).enumerate() {
+            if old[*prev as usize] == new[next as usize] {
+                *prev = 255;
+                continue;
+            }
+            *prev = next;
+            used[next as usize] = true;
+            let (x, y) = (i % width, i / width);
+            left = left.min(x);
+            right = right.max(x + 1);
+            top = top.min(y);
+            bottom = bottom.max(y + 1);
+        }
+        // A transparent single pixel carries a duplicate frame's delay.
+        if right == 0 {
+            let mut hold = gif::Frame {
+                width: 1,
+                height: 1,
+                delay: full.delay,
+                transparent: Some(0),
+                palette: Some(vec![0; 6]),
+                buffer: Cow::Owned(vec![0]),
+                ..gif::Frame::default()
+            };
+            hold.make_lzw_pre_encoded();
+            return Some(hold);
+        }
+        let transparent = used[..new.len()]
+            .iter()
+            .position(|&x| !x)
+            .unwrap_or(new.len());
+        let mut colours = palette.to_vec();
+        if transparent == new.len() {
+            colours.extend_from_slice(&[0; 3]);
+        }
+        let mut pixels = Vec::with_capacity((right - left) * (bottom - top));
+        for y in top..bottom {
+            let row = &self.indices[y * width + left..y * width + right];
+            pixels.extend(
+                row.iter()
+                    .map(|&x| if x == 255 { transparent as u8 } else { x }),
+            );
+        }
+        let mut patch = gif::Frame {
+            left: left as u16,
+            top: top as u16,
+            width: (right - left) as u16,
+            height: (bottom - top) as u16,
+            delay: full.delay,
+            transparent: Some(transparent as u8),
+            palette: Some(colours),
+            buffer: Cow::Owned(pixels),
+            ..gif::Frame::default()
+        };
+        patch.make_lzw_pre_encoded();
+        // An extra transparent colour doubles the GIF colour table. On busy
+        // scenes the opaque frame can still be cheaper, even after cropping.
+        let extra = if transparent == new.len() {
+            palette.len()
+        } else {
+            0
+        };
+        (patch.buffer.len() + extra < full.buffer.len()).then_some(patch)
     }
 }
 
@@ -224,7 +339,13 @@ fn frames_in_flight(threads: usize, side: u32, area: u32) -> usize {
 /// A local palette for one frame, writing each pixel's palette index into
 /// `indices`. The QR colours get reserved slots so dots and patterns never
 /// shift colour.
-fn quantize(img: &Image, style: &Style, mono: bool, indices: &mut Vec<u8>) -> Vec<u8> {
+fn quantize(
+    img: &Image,
+    style: &Style,
+    mono: bool,
+    compact: bool,
+    indices: &mut Vec<u8>,
+) -> Vec<u8> {
     let rgb = |c: Rgba| [c[0], c[1], c[2]];
     let pixels = img.pixels().as_chunks::<4>().0;
     indices.clear();
@@ -232,13 +353,27 @@ fn quantize(img: &Image, style: &Style, mono: bool, indices: &mut Vec<u8>) -> Ve
         indices.extend(pixels.iter().map(|p| u8::from(*p != style.dark)));
         return [rgb(style.dark), rgb(style.light)].concat();
     }
-    let nq = color_quant::NeuQuant::new(10, 254, img.pixels());
+    let nq = color_quant::NeuQuant::new(10, if compact { 64 } else { 254 }, img.pixels());
     let mut palette = nq.color_map_rgb();
-    palette.extend_from_slice(&rgb(style.dark));
-    palette.extend_from_slice(&rgb(style.light));
+    let (dark, light) = if compact {
+        // 64 is NeuQuant's smallest recommended palette. Pin the two closest
+        // entries to the QR colours so the indices still fit in six bits.
+        let dark = nq.index_of(&style.dark);
+        let mut light = nq.index_of(&style.light);
+        if light == dark {
+            light = (dark + 1) % 64;
+        }
+        palette[3 * dark..3 * dark + 3].copy_from_slice(&rgb(style.dark));
+        palette[3 * light..3 * light + 3].copy_from_slice(&rgb(style.light));
+        (dark as u8, light as u8)
+    } else {
+        palette.extend_from_slice(&rgb(style.dark));
+        palette.extend_from_slice(&rgb(style.light));
+        (254, 255)
+    };
     indices.extend(pixels.iter().map(|p| match *p {
-        p if p == style.dark => 254,
-        p if p == style.light => 255,
+        p if p == style.dark => dark,
+        p if p == style.light => light,
         p => nq.index_of(&p) as u8,
     }));
     palette

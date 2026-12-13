@@ -11,20 +11,24 @@ import {
   cancelMotion,
   checkImage,
   friendly,
-  exampleGifFromFrames,
+  fitAnimation,
   gifFromFrames,
   gifFromGif,
   makeStill,
   makeSvg,
 } from "./lib/engine";
-import { EXAMPLE_TEXT, type Example, emojiFile, exampleMedia, examples } from "./lib/examples";
+import { EXAMPLE_TEXT, type Example, emojiFile, exampleMedia, examples, previewPath, previewModulePx } from "./lib/examples";
 import { type Media, MediaError, readMedia } from "./lib/media";
-import { type Settings, animatedOptions, defaultSettings, toOptions } from "./lib/settings";
+import { type Settings, animatedDots, animatedOptions, defaultSettings, effectiveDots, gifBudget, scanStatus, toOptions } from "./lib/settings";
 import { spring } from "./components/Controls";
 import { type ExampleCode, Intro } from "./components/Landing";
 import { About, GitHubLink, TopBar } from "./components/Sections";
 import { type Note, type Sticker, Stickers } from "./components/Stickers";
 import { Dock, Download, type Fix, type GifState, type Shown, Stage, canShareFiles } from "./components/Studio";
+
+const exampleCodes: ExampleCode[] = examples.map((example) => ({
+  example, url: previewPath(example), modulePx: previewModulePx(example),
+}));
 
 type Say = { text: string; action?: { label: string; run: () => void } };
 const idleGif: GifState = { phase: "idle", done: 0, total: 0 };
@@ -55,6 +59,7 @@ export default function App() {
   const [media, setMedia] = useState<Media | null>(null);
   const [still, setStill] = useState<Shown | null>(null);
   const [anim, setAnim] = useState<Shown | null>(null);
+  const [fitted, setFitted] = useState<Shown | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [gif, setGif] = useState<GifState>(idleGif);
@@ -73,7 +78,6 @@ export default function App() {
     };
   }, [media]);
   const [busy, setBusy] = useState(false);
-  const [exampleCodes, setExampleCodes] = useState<ExampleCode[]>(examples.map((example) => ({ example, url: null, modulePx: 16 })));
   const fileInput = useRef<HTMLInputElement>(null);
   /** Bumped when the next code should arrive with the wave. */
   const waveToken = useRef(0);
@@ -104,39 +108,6 @@ export default function App() {
     },
     [showToast],
   );
-
-  // ---------- example codes, made once ----------
-  useEffect(() => {
-    let live = true;
-    // all at once, each card appearing once its code exists: the animated
-    // ones build side by side, each on a worker of its own
-    for (const example of examples) {
-      (async () => {
-        const m = await exampleMedia(example);
-        // StrictMode's first run ends here, before it reaches a worker
-        if (!live) return;
-        const s: Settings = { ...defaultSettings, look: "picture", dark: example.dark, light: "#ffffff", size: "M", dotRatio: 0.35 };
-        const v6 = { version: 6 };
-        // animated cards at 9 px a square: 441 px still covers the largest side
-        // card at 2x density, for a third of the work of 16 px (stills are cheap)
-        const modulePx = m.kind === "frames" ? 9 : 16;
-        let url: string;
-        if (m.kind === "frames") {
-          const f = m.source.frames(10, 10);
-          const g = await exampleGifFromFrames(EXAMPLE_TEXT, { ...animatedOptions({ ...s, look: "animated" }), ...v6, modulePx }, f.iter, f.total, f.delayMs, () => {});
-          url = blobUrl(g.bytes, "image/gif");
-        } else {
-          url = blobUrl((await makeStill(EXAMPLE_TEXT, { ...toOptions(s, m.picture), ...v6 })).bytes, "image/png");
-        }
-        if (!live) return;
-        // the wave cuts the image into squares of this size, so it must match the image
-        setExampleCodes((xs) => xs.map((x) => (x.example.id === example.id ? { ...x, url, modulePx } : x)));
-      })().catch((e) => console.error(e));
-    }
-    return () => {
-      live = false;
-    };
-  }, []);
 
   // ---------- still codes: every change, newest wins ----------
   const lane = useMemo(
@@ -196,6 +167,7 @@ export default function App() {
   const gifKey = JSON.stringify({ ...settings, format: undefined });
   useEffect(() => {
     setAnim((prev) => (retire(prev?.url), null));
+    setFitted((prev) => (retire(prev?.url), null));
     if (text === null || !animatedMedia) {
       setGif(idleGif);
       return;
@@ -230,7 +202,7 @@ export default function App() {
       } catch (e) {
         if (!live || e instanceof Cancelled) return;
         setGif({ phase: "error", done: 0, total: 0 });
-        setError(friendly(e));
+        setError(e instanceof MediaError ? e.message : friendly(e));
       } finally {
         building.current = false;
       }
@@ -247,15 +219,46 @@ export default function App() {
   const cancelGif = () => {
     cancelMotion();
     building.current = false;
+    if (gif.phase === "fitting") {
+      setGif({ ...idleGif, phase: "ready" });
+      return;
+    }
     setGif({ phase: "idle", done: 0, total: 0 });
     say({ text: "Stopped, showing the first frame" });
   };
 
-  const shown = animatedMedia && anim ? anim : still;
+  const toggleFit = async () => {
+    if (!anim || !text || gif.phase !== "ready") return;
+    if (fitted) {
+      retire(fitted.url);
+      setFitted(null);
+      return;
+    }
+    building.current = true;
+    setGif({ ...idleGif, phase: "fitting" });
+    try {
+      const { bytes, report } = await fitAnimation(text, anim.bytes, gifBudget - 1);
+      setFitted({ ...anim, bytes, report, url: blobUrl(bytes, "image/gif") });
+    } catch (e) {
+      if (e instanceof Cancelled) return;
+      say({ text: "Couldn't fit this GIF under 10 MB. Try a smaller size." });
+    } finally {
+      building.current = false;
+    }
+    setGif({ ...idleGif, phase: "ready" });
+  };
+
+  const shown = animatedMedia && anim ? (fitted ?? anim) : still;
 
   // ---------- examples and starting over ----------
   const startFromExample = async (e: Example) => {
-    const m = await exampleMedia(e);
+    let m: Media;
+    try {
+      m = await exampleMedia(e);
+    } catch {
+      say({ text: "Couldn’t load that example. Try again." });
+      return;
+    }
     setMedia(m);
     setSettings({ ...defaultSettings, look: m.kind === "image" ? "picture" : "animated", dark: e.dark, light: "#ffffff" });
     // the example's own link, selected: the code shows at once, typing replaces it
@@ -355,7 +358,11 @@ export default function App() {
   // ---------- fixes, download, copy ----------
   const onFix = (fix: Fix) => {
     if (fix === "contrast") set({ dark: defaultSettings.dark, light: defaultSettings.light });
-    if (fix === "dots") set({ dotRatio: Math.min(1, Math.round((settings.dotRatio + 0.1) * 100) / 100) });
+    if (fix === "dots") {
+      const ratio = effectiveDots(settings);
+      const step = Math.min(1, Math.round((ratio + 0.1) * 100) / 100);
+      set({ dotRatio: animatedMedia && ratio < animatedDots ? animatedDots : step });
+    }
     if (fix === "ec") set({ ec: settings.ec === "" || settings.ec === "L" ? "M" : settings.ec === "M" ? "Q" : "H" });
   };
 
@@ -405,18 +412,16 @@ export default function App() {
     }
   };
 
-  const status =
-    text === null
-      ? ""
-      : error
-        ? error
-        : gif.phase === "building"
-          ? "Making the animated code."
-          : shown?.report.passed
-            ? "Code ready. It scans."
-            : shown
-              ? "Code ready. It might not scan."
-              : "";
+  const making = gif.phase === "building" || gif.phase === "waiting";
+  const status = () => {
+    if (text === null) return "";
+    if (error) return error;
+    if (gif.phase === "fitting") return "Reducing GIF size and checking frames.";
+    if (!checking && shown && !shown.report.passed) return scanStatus(shown.report).label;
+    if (making) return gif.total > 0 && gif.done === gif.total ? "Checking frames." : "Making the animated code.";
+    if (checking) return "Checking";
+    return shown ? scanStatus(shown.report).label : "";
+  };
 
   const studio = {
     content,
@@ -433,6 +438,8 @@ export default function App() {
     error,
     gif,
     onCancelGif: cancelGif,
+    originalSize: fitted ? anim?.bytes.length : undefined,
+    onToggleFit: () => void toggleFit(),
     onDownload: () => void download(),
     onCopy: copy,
     onFix,
@@ -490,7 +497,7 @@ export default function App() {
         }}
       />
       <div className="sr-only" aria-live="polite">
-        {status}
+        {status()}
       </div>
     </MotionConfig>
   );

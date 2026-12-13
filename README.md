@@ -67,6 +67,13 @@ for (frame, delay_ms) in frames {
 gif.finish()?;
 ```
 
+Set `GifOptions.compact` to `true` for a smaller 64-colour palette and to store
+only changed pixels when that saves space. The QR colours stay exact. Use
+`fit_gif(&bytes, max_bytes)?` to fit a generated GIF into a byte budget by
+keeping fewer frames. Use `check_gif(&bytes, code.text())?` to check the finished animation
+at full and half size. The result gives the first failing frame number or the
+total frame count if all passed.
+
 ### JavaScript
 
 Every function returns a Promise.
@@ -74,12 +81,15 @@ Every function returns a Promise.
 **Node:**
 
 ```js
-import { generate, generateSvg, generateGif, check } from "animateqr";
+import { generate, generateSvg, generateGif, fitGif, check, checkGif } from "animateqr";
 
 const png = await generate("https://example.com", { art: { picture: photoBytes } }, "png");
 const svg = await generateSvg("https://example.com", { modulePx: 10 });
-const gif = await generateGif("https://example.com", {}, gifBytes);
+const gif = await generateGif("https://example.com", { compactGif: true }, gifBytes);
 const { passed } = await check(png, "https://example.com");
+const download = await fitGif(gif, 9_999_999);
+const animation = await checkGif(download, "https://example.com");
+if (!animation.passed) console.warn("Check frame", animation.checkedFrames);
 ```
 
 **Browsers and workers:** load the WebAssembly once with the default export before calling anything:
@@ -92,6 +102,12 @@ const png = await generate("https://example.com", {}, "png");
 ```
 
 Video frames can be pushed one at a time with `GifBuilder` (`pushFrame` takes `ImageData.data`).
+`fitGif()` leaves a generated GIF within budget unchanged. Otherwise it reduces
+the frame rate while keeping duration and dimensions. It rejects if it cannot
+fit at least two frames. Keep the original in case the user prefers smoother motion.
+`checkPreview()` checks a rendered preview at full and half size.
+`check()` reads only the first frame of a GIF. `checkGif()` stops at the first
+failure and sets `failedAtHalfSize` if that frame passed at full size.
 TypeScript types are included. The generated types use `Symbol.dispose`, so set `lib` to
 `esnext` or turn on `skipLibCheck`.
 
