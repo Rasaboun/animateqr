@@ -21,12 +21,14 @@ mod style;
 mod svg;
 mod transform;
 
+#[cfg(all(feature = "gif", feature = "scan-check"))]
+pub use check::{GifScanReport, check_gif};
 #[cfg(feature = "scan-check")]
-pub use check::{ScanReport, check};
+pub use check::{ScanReport, check, check_preview};
 pub use code::{Code, EcLevel, EncodeOptions, ModuleRole};
 pub use error::{Error, Result};
 #[cfg(feature = "gif")]
-pub use gif_frames::{GifFrames, gif_from_gif};
+pub use gif_frames::{GifFrames, fit_gif, gif_from_gif};
 #[cfg(feature = "gif")]
 pub use gif_writer::{GifOptions, GifWriter};
 pub use image::{Image, Rgba};

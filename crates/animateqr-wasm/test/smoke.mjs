@@ -50,6 +50,34 @@ ok(String.fromCharCode(...gif.slice(0, 6)) === "GIF89a", "GifBuilder");
 await rejects(b.finish(), "finished", "finish twice rejects");
 const again = await aqr.generateGif("hello", {}, gif);
 ok(String.fromCharCode(...again.slice(0, 3)) === "GIF", "generateGif");
+const compact = await aqr.generateGif("hello", { compactGif: true }, gif);
+ok(compact.length < again.length, "compactGif reduces the file size");
+const unchanged = await aqr.fitGif(compact, compact.length);
+ok(Buffer.from(unchanged).equals(compact), "fitGif preserves a GIF within budget");
+await rejects(aqr.fitGif(compact, 1), "file size", "fitGif rejects an impossible budget");
+const animation = await aqr.checkGif(compact, "hello");
+ok(animation.passed && animation.checkedFrames === 2 && !animation.failedAtHalfSize, "checkGif verifies both frames");
+await rejects(aqr.checkGif(png, "hello"), "unreadable image", "checkGif rejects non-GIF input");
+
+// Mid-grey then black. Tiny dots pass at full size but disappear on the
+// second frame when the code is reduced. Increasing the dots fixes both.
+async function twoFrames(dotRatio) {
+  const writer = await aqr.GifBuilder.create("https://animateqr.com", {
+    modulePx: 8, version: 6, compactGif: true, art: { dotRatio },
+  });
+  for (const v of [112, 0]) await writer.pushFrame(new Uint8Array([v, v, v, 255]), 1, 1, 100);
+  return writer.finish();
+}
+const fragile = await twoFrames(0.2);
+const black = await aqr.generate("https://animateqr.com", {
+  modulePx: 8, version: 6, art: { picture: blank, dotRatio: 0.2, brightness: 0 },
+}, "png");
+const preview = await aqr.checkPreview(black, "https://animateqr.com");
+ok(!preview.passed && preview.failedAtHalfSize, "preview detects small dots lost at half size");
+ok((await aqr.check(fragile, "https://animateqr.com")).passed, "first frame alone passes");
+const weak = await aqr.checkGif(fragile, "https://animateqr.com");
+ok(!weak.passed && weak.checkedFrames === 2 && weak.failedAtHalfSize, "checkGif catches the weak second frame");
+ok((await aqr.checkGif(await twoFrames(0.55), "https://animateqr.com")).passed, "larger dots pass at both sizes");
 
 await rejects(aqr.generate("hello", { modulePx: 2 }, "png"), "module_px", "bad modulePx rejects");
 await rejects(aqr.generate("hello", {}, "jpeg", 300), "quality", "jpegQuality 300 rejects");

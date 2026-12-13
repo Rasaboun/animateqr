@@ -23,8 +23,12 @@ export type Options = {
     dotRatio?: number };
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
   repeat?: number;
+  /** Use a smaller palette for GIF output. QR colours stay exact. */
+  compactGif?: boolean;
 };
 export type ScanReport = { passed: boolean; decodedText: string | null; lowContrast: boolean };
+export type PreviewScanReport = ScanReport & { failedAtHalfSize: boolean };
+export type GifScanReport = PreviewScanReport & { checkedFrames: number };
 "#;
 
 /// The JS options object; absent fields keep the core defaults.
@@ -41,6 +45,7 @@ struct Options {
     art: Option<Art>,
     limits: Option<LimitOptions>,
     repeat: Option<u16>,
+    compact_gif: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -93,6 +98,7 @@ struct Parsed {
     art: ArtOptions,
     limits: Limits,
     repeat: Option<u16>,
+    compact_gif: bool,
     picture: Option<Vec<u8>>,
 }
 
@@ -177,6 +183,7 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
         art,
         limits,
         repeat: o.repeat,
+        compact_gif: o.compact_gif.unwrap_or_default(),
         picture: oa.picture,
     })
 }
@@ -185,6 +192,7 @@ impl Parsed {
     fn gif_options(&self) -> GifOptions {
         let mut g = GifOptions::default();
         g.repeat = self.repeat;
+        g.compact = self.compact_gif;
         g.limits = self.limits;
         g
     }
@@ -261,6 +269,17 @@ pub async fn generate_gif(
     Ok(out.as_slice().into())
 }
 
+/// Fit a generated animation to a byte budget while keeping its duration.
+#[wasm_bindgen(js_name = "fitGif")]
+pub async fn fit_gif(
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] gif: JsValue,
+    #[wasm_bindgen(js_name = "maxBytes")] max_bytes: u32,
+) -> Result<Uint8Array, JsValue> {
+    let bytes = bytes_arg(&gif, "gif")?;
+    let out = animateqr::fit_gif(&bytes, max_bytes as usize).map_err(err)?;
+    Ok(out.as_slice().into())
+}
+
 /// Builds an animated art code from frames pushed one at a time (e.g. from
 /// a video). `options.art.picture` is ignored: each frame is the picture.
 #[wasm_bindgen]
@@ -317,7 +336,7 @@ fn finished() -> JsValue {
     err("GifBuilder is already finished")
 }
 
-/// Decodes a PNG/JPEG/GIF/WebP image and reports whether its QR code reads
+/// Decodes a PNG/JPEG/WebP image or a GIF's first frame and reports whether its QR code reads
 /// back as `expectedText`: `{ passed, decodedText, lowContrast }`, where
 /// `decodedText` is null when nothing decoded and `lowContrast` says the check
 /// failed on a code whose colours are too close in brightness.
@@ -333,10 +352,54 @@ pub async fn check(
     // our own codes can be larger than the default picture limits
     let picture = Picture::decode(&image, &Limits::for_check()).map_err(err)?;
     let report = animateqr::check(picture.as_image(), &expected_text);
+    Ok(scan_report(report)?.into())
+}
+
+/// Test the current preview before the entire animation is ready.
+#[cfg(feature = "scan-check")]
+#[wasm_bindgen(js_name = "checkPreview", unchecked_return_type = "PreviewScanReport")]
+pub async fn check_preview(
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] image: JsValue,
+    #[wasm_bindgen(js_name = "expectedText", unchecked_param_type = "string")]
+    expected_text: JsValue,
+) -> Result<JsValue, JsValue> {
+    let bytes = bytes_arg(&image, "image")?;
+    let text = string_arg(&expected_text, "expectedText")?;
+    let frame = Picture::decode(&bytes, &Limits::for_check()).map_err(err)?;
+    let (scan, half) = animateqr::check_preview(frame.as_image(), &text);
+    let out = scan_report(scan)?;
+    js_sys::Reflect::set(&out, &"failedAtHalfSize".into(), &half.into())?;
+    Ok(out.into())
+}
+
+/// Checks a GIF at full and half size. `checkedFrames` is the frame count
+/// on success or the first failing frame number (starting at 1).
+#[cfg(feature = "scan-check")]
+#[wasm_bindgen(js_name = "checkGif", unchecked_return_type = "GifScanReport")]
+pub async fn check_gif(
+    #[wasm_bindgen(unchecked_param_type = "Uint8Array")] gif: JsValue,
+    #[wasm_bindgen(js_name = "expectedText", unchecked_param_type = "string")]
+    expected_text: JsValue,
+) -> Result<JsValue, JsValue> {
+    let bytes = bytes_arg(&gif, "gif")?;
+    let text = string_arg(&expected_text, "expectedText")?;
+    let report = animateqr::check_gif(&bytes, &text).map_err(err)?;
+    let out = scan_report(report.scan)?;
+    js_sys::Reflect::set(&out, &"checkedFrames".into(), &report.checked_frames.into())?;
+    js_sys::Reflect::set(
+        &out,
+        &"failedAtHalfSize".into(),
+        &report.failed_at_half_size.into(),
+    )?;
+    Ok(out.into())
+}
+
+#[cfg(feature = "scan-check")]
+fn scan_report(report: animateqr::ScanReport) -> Result<js_sys::Object, JsValue> {
     let out = js_sys::Object::new();
     js_sys::Reflect::set(&out, &"passed".into(), &report.passed.into())?;
     let text = report.decoded_text.map_or(JsValue::NULL, JsValue::from);
     js_sys::Reflect::set(&out, &"decodedText".into(), &text)?;
     js_sys::Reflect::set(&out, &"lowContrast".into(), &report.low_contrast.into())?;
-    Ok(out.into())
+    Ok(out)
 }

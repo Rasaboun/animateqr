@@ -163,3 +163,73 @@ pub fn gif_from_gif(
 fn unreadable(e: gif::DecodingError) -> Error {
     Error::UnreadableImage(e.to_string())
 }
+
+/// Fit an opaque AnimateQR GIF into a byte budget by sampling fewer frames.
+/// Kept frames retain their dimensions and colours. Each skipped delay goes
+/// to the preceding frame so the timeline and loop count stay intact.
+pub fn fit_gif(bytes: &[u8], max_bytes: usize) -> Result<Vec<u8>> {
+    let limits = Limits::for_check();
+    let mut frames = GifFrames::new(bytes, &limits)?;
+    if bytes.len() <= max_bytes {
+        return Ok(bytes.to_vec());
+    }
+    let too_large = Error::LimitExceeded("animation cannot fit this file size");
+    let encode_error = |e: gif::EncodingError| Error::Encode(e.to_string());
+    // Sample evenly, using the original byte count as a first estimate.
+    // Delta frames can cost more as standalone frames. Retry at a lower
+    // rate if the actual encoded bytes exceed the budget.
+    let mut rate = max_bytes as f64 / bytes.len() as f64;
+    loop {
+        let mut out = gif::Encoder::new(
+            Vec::new(),
+            frames.decoder.width(),
+            frames.decoder.height(),
+            &[],
+        )
+        .map_err(encode_error)?;
+        out.set_repeat(frames.decoder.repeat())
+            .map_err(encode_error)?;
+        let mut pending: Option<gif::Frame<'static>> = None;
+        let mut kept = 0;
+        let mut next = 0.0;
+        let mut count = 0;
+        while let Some((canvas, delay_ms)) = frames.next_canvas()? {
+            let delay = (delay_ms / 10) as u16;
+            if count as f64 >= next {
+                if let Some(frame) = pending.take() {
+                    out.write_frame(&frame).map_err(encode_error)?;
+                    if out.get_ref().len() >= max_bytes {
+                        break;
+                    }
+                }
+                // Decode disposal and transparency before sampling. The
+                // displayed QR has at most 256 colours, even for a patch.
+                let mut pixels = canvas.pixels().to_vec();
+                let mut frame = gif::Frame::from_rgba(
+                    canvas.width() as u16,
+                    canvas.height() as u16,
+                    &mut pixels,
+                );
+                frame.delay = delay;
+                pending = Some(frame);
+                kept += 1;
+                next += 1.0 / rate;
+            } else if let Some(frame) = &mut pending {
+                frame.delay = frame.delay.checked_add(delay).ok_or(too_large.clone())?;
+            }
+            count += 1;
+        }
+        if let Some(frame) = pending {
+            out.write_frame(&frame).map_err(encode_error)?;
+            let result = out.into_inner().map_err(encode_error)?;
+            if kept >= 2 && result.len() <= max_bytes {
+                return Ok(result);
+            }
+        }
+        if kept <= 2 {
+            return Err(too_large);
+        }
+        rate *= 0.8;
+        frames = GifFrames::new(bytes, &limits)?;
+    }
+}

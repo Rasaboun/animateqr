@@ -3,7 +3,7 @@ import type { Example } from "../lib/examples";
 import { spring } from "./Controls";
 import { QrImage } from "./QrImage";
 
-export type ExampleCode = { example: Example; url: string | null; modulePx: number };
+export type ExampleCode = { example: Example; url: string; modulePx: number };
 
 /** The fan, left to right; the laughing face sits in the middle, largest. */
 const fanOrder = ["cake", "frog", "laughing", "cooking", "heart-box"];
@@ -41,7 +41,7 @@ function FanCard({ code, i, onPick }: { code: ExampleCode; i: number; onPick: (e
       <motion.button
         type="button"
         className="fan-card"
-        data-ready={url ? "" : undefined}
+        data-ready=""
         initial={{ opacity: 0, y: 30, rotate: pose.rotate }}
         animate={{ opacity: 1, y: pose.y, rotate: pose.rotate }}
         whileHover={{ y: pose.y - 12, rotate: pose.rotate * 0.6, scale: 1.03 }}
@@ -50,7 +50,7 @@ function FanCard({ code, i, onPick }: { code: ExampleCode; i: number; onPick: (e
         onClick={() => onPick(example)}
         aria-label={`Start from the ${example.label.toLowerCase()} example`}
       >
-        {url && <QrImage src={url} modulePx={modulePx} wave alt="" />}
+        <QrImage src={url} modulePx={modulePx} wave alt="" />
       </motion.button>
     </div>
   );

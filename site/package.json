@@ -5,8 +5,8 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build && scripts/licenses.sh",
+    "dev": "bun scripts/examples.ts && vite",
+    "build": "tsc --noEmit && bun scripts/examples.ts && vite build && scripts/licenses.sh",
     "preview": "vite preview",
     "test": "vitest run",
     "wasm": "../crates/animateqr-wasm/scripts/build-npm.sh && bun install"

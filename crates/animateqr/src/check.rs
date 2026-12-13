@@ -14,6 +14,73 @@ pub struct ScanReport {
     pub low_contrast: bool,
 }
 
+/// Result of checking a GIF, stopping at the first unreadable frame.
+#[cfg(feature = "gif")]
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GifScanReport {
+    /// First failed check, or the last successful one if every frame passed.
+    pub scan: ScanReport,
+    /// Total frames on success, otherwise the one-based index of the first failure.
+    pub checked_frames: u32,
+    /// The failing frame read at full size but lost detail when reduced.
+    pub failed_at_half_size: bool,
+}
+
+/// Check a preview at full and half resolution. The flag is true only
+/// when the full-size image passed and the half-size copy failed.
+pub fn check_preview(frame: &Image, text: &str) -> (ScanReport, bool) {
+    check_sizes(frame, text, &mut Vec::new(), &mut Vec::new())
+}
+
+fn check_sizes(
+    frame: &Image,
+    text: &str,
+    spare: &mut Vec<u8>,
+    buffer: &mut Vec<u8>,
+) -> (ScanReport, bool) {
+    let full = check(frame, text);
+    if !full.passed {
+        return (full, false);
+    }
+    let small = crate::transform::resize_into(
+        frame,
+        frame.width().div_ceil(2),
+        frame.height().div_ceil(2),
+        spare,
+        std::mem::take(buffer),
+    );
+    let scan = check(&small, text);
+    *buffer = small.into_pixels();
+    let failed = !scan.passed;
+    (scan, failed)
+}
+
+/// Check each displayed frame of a finished GIF at full and half resolution.
+/// The smaller copy catches fragile dots without simulating a specific camera.
+#[cfg(feature = "gif")]
+pub fn check_gif(bytes: &[u8], expected_text: &str) -> crate::Result<GifScanReport> {
+    let mut frames = crate::GifFrames::new(bytes, &crate::Limits::for_check())?;
+    let (mut spare, mut buffer) = (Vec::new(), Vec::new());
+    let mut last = None;
+    let mut checked_frames = 0;
+    while let Some((frame, _)) = frames.next_canvas()? {
+        checked_frames += 1;
+        let (scan, failed_at_half_size) =
+            check_sizes(frame, expected_text, &mut spare, &mut buffer);
+        let passed = scan.passed;
+        last = Some(GifScanReport {
+            scan,
+            checked_frames,
+            failed_at_half_size,
+        });
+        if !passed {
+            break;
+        }
+    }
+    last.ok_or_else(|| crate::Error::UnreadableImage("GIF has no frames".into()))
+}
+
 /// The light colour must be at least 2.5 times as bright as the dark one
 /// (`light * 2 >= dark * 5`). ZXing-based readers (many Android scanner apps,
 /// zxing-js) give a flat patch a threshold of half its darkest value, so on a

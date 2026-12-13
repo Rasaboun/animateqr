@@ -398,6 +398,20 @@
   .gif-progress > :first-child {
     flex: 1;
   }
+  .gif-fit {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    max-width: min(100%, 20rem);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .gif-fit button {
+    flex: none;
+  }
+  .stage-code:has(.gif-fit) .sheet {
+    width: min(100cqw - 3rem, 100cqh - 7rem, 34rem);
+  }
 
   /* status badge: checking, scans, or might not scan */
   .badge {
@@ -700,9 +714,32 @@
     .sticker-br {
       top: calc(var(--bar-h) + min(115vw, 62svh) - 1.5rem) !important;
     }
+    /* Keep the stickers by the QR corners, clear of the two status rows. */
+    .app:has(.stage-code[data-animated]) :is(.sticker-bl, .sticker-br) {
+      top: calc(var(--bar-h) + min(115vw, 62svh) - 7rem) !important;
+    }
     .stage {
       height: min(115vw, 62svh);
       --room: min(115vw, 62svh);
+    }
+    /* A frame warning and the GIF size can take two rows. */
+    .stage-code[data-animated] {
+      max-width: calc(100cqw - var(--spacing-5));
+      gap: var(--spacing-2);
+    }
+    .stage-code[data-animated] .sheet {
+      width: min(100cqw - 3rem, 100cqh - 6rem, 34rem);
+    }
+    .stage-code[data-animated] .status-row {
+      gap: var(--spacing-1) var(--spacing-3);
+    }
+    .badge-warn .badge-in {
+      white-space: normal;
+      text-wrap: balance;
+      padding-block: var(--spacing-1);
+    }
+    .badge-warn button {
+      flex: none;
     }
     .fan {
       --card: 4.75rem;
@@ -715,6 +752,19 @@
     }
     .tools > :last-child {
       margin-left: 0;
+    }
+  }
+
+  @media (max-width: 24rem) {
+    .topbar,
+    .topbar-end {
+      gap: 0;
+    }
+    .topbar {
+      padding-inline: var(--spacing-2);
+    }
+    .stage-code[data-animated] .status-row {
+      flex-direction: column;
     }
   }
 

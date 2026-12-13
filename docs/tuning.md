@@ -114,3 +114,48 @@ rxing) are never weakened to make a test pass.
   and GIF output at the default keeps its bytes from 8 to 16 px; mono SVG now writes dot
   coordinates to 4 decimals (a ten-thousandth of a module), so its bytes change where they had
   more, with the same geometry.
+
+## 2026-12-12 · Studio animations
+
+The studio starts animations at a dot ratio of 0.55. Still pictures keep 0.4.
+The slider can override either default. The studio warns when a decode check
+fails, including when a frame reads at full size and fails at half size.
+
+Apple Vision read the following numbers of frames from compact GIFs with the
+same payload (`https://animateqr.com`), version 6 and 8 pixels per module.
+The first three inputs were FFmpeg test patterns sampled at 10 fps.
+
+| Input | 0.40 | 0.50 | 0.52 | 0.55 |
+|---|---:|---:|---:|---:|
+| Portrait MP4 | 0/20 | 12/20 | 16/20 | 20/20 |
+| Portrait MOV | 0/20 | 12/20 | 16/20 | 20/20 |
+| Rotated 1080p MOV, first two seconds | 9/20 | 20/20 | 20/20 | 20/20 |
+| `docs/readme/video-0.3.gif` | 22/22 | 22/22 | 22/22 | 22/22 |
+
+With the same 0.55 ratio, switching from 256 to 64 colours reduced file size
+by 17–30% across these four inputs. Timing, resolution and the exact QR
+colours stayed the same. Gradient detail can decrease.
+
+In a separate iPhone simulator test, Safari imported the entire ten-second
+MOV through Photos. The built-in decoder read all 100 frames at both ratios
+at full and half size. Apple Vision on macOS read 68 at 0.40 and 100 at 0.55.
+These checks use the exported pixels. A physical camera also depends on the
+display, lighting and distance.
+
+### GIF size
+
+The following local tests compare 64-colour GIFs before and after the encoder
+started storing changed pixels. FFmpeg decoded identical pixels and timing for
+every frame in each pair. Sizes use decimal MB.
+
+| Input | Whole frames | With changed pixels |
+|---|---:|---:|
+| 50 identical frames | 1.20 MB | 0.026 MB |
+| 10 s, 1176 × 1176 | 8.45 MB | 6.56 MB |
+| 15 s of noise, 784 × 784 | 22.29 MB | 21.20 MB |
+
+Noise changes almost every pixel. For that clip, fitting under 10 MB kept 57
+of 150 frames in 8.47 MB. In a separate browser download test the same option
+reduced 14.71 MB to 8.31 MB, keeping 54 of 100 frames. Both kept the duration
+and dimensions. Motion is less smooth. Apple Vision on macOS read all 57 and
+54 retained frames respectively.

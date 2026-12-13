@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Fixed video imports that stalled in iPhone Safari.
+- The studio checks the preview as the dots change and identifies the first
+  frame that fails to decode at full or half size.
+- Compact GIFs use 64 colours and store only changed pixels when that saves
+  space. The studio offers to fit large GIFs under 10 MB using fewer frames.
+- Rust and JavaScript now support compact GIFs (`GifOptions.compact`, `compactGif`),
+  byte budgets (`fit_gif`, `fitGif`), preview checks (`check_preview`, `checkPreview`)
+  and animation checks (`check_gif`, `checkGif`).
+
 ## 0.2.0 (2026-12-09)
 
 - Swift: install by URL with Swift Package Manager (`https://github.com/Rasaboun/animateqr`),

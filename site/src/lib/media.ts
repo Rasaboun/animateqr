@@ -72,16 +72,15 @@ export async function readMedia(file: File): Promise<Media> {
 }
 
 async function readVideo(file: File): Promise<Media> {
-  const url = URL.createObjectURL(file);
-  const video = await openVideo(url);
-  const first = await encodeDrawable(video, video.videoWidth, video.videoHeight);
+  const video = await openVideo(file);
   const duration = video.duration;
+  const first = await encodeDrawable(video, video.videoWidth, video.videoHeight).finally(() => URL.revokeObjectURL(video.src));
   const source: FrameSource = {
     duration,
     frames: (fps, seconds) => {
       const length = Math.min(seconds, duration);
       const total = Math.max(1, Math.floor(length * fps));
-      return { total, delayMs: Math.round(1000 / fps), iter: videoFrames(url, fps, total) };
+      return { total, delayMs: Math.round(1000 / fps), iter: videoFrames(file, fps, total) };
     },
   };
   return { kind: "frames", name: file.name, picture: first.bytes, thumb: first.dataUrl, source };
@@ -137,31 +136,57 @@ async function readAnimatedImage(file: File): Promise<Media | null> {
   }
 }
 
-function openVideo(url: string): Promise<HTMLVideoElement> {
-  return new Promise((resolve, reject) => {
-    const v = document.createElement("video");
-    v.muted = true;
-    v.playsInline = true;
-    v.preload = "auto";
-    v.src = url;
-    v.onloadeddata = () => resolve(v);
-    v.onerror = () => reject(new MediaError("This browser can't play that video. Try an MP4."));
-  });
+async function openVideo(file: File): Promise<HTMLVideoElement> {
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.src = URL.createObjectURL(file);
+  try {
+    await videoFrame(v);
+    if (v.currentTime > 0) await videoFrame(v, 0);
+    return v;
+  } catch (e) {
+    URL.revokeObjectURL(v.src);
+    throw e;
+  }
 }
 
-const seek = (v: HTMLVideoElement, t: number) =>
-  new Promise<void>((resolve) => {
-    v.onseeked = () => resolve();
-    v.currentTime = t;
-  });
+/** Decode the first frame, or seek a paused video to a later frame. */
+async function videoFrame(v: HTMLVideoElement, time?: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new MediaError("Reading the video timed out. Try a shorter clip.")), 15000);
+      const fail = () => reject(new MediaError("This browser can't play that video. Try an MP4."));
+      v.onerror = fail;
+      if (time === undefined) {
+        // iPhone Safari can stop at metadata even with preload="auto".
+        // Muted playback starts decoding. Pause as soon as we can draw.
+        v.onloadeddata = () => resolve();
+        v.play().then(resolve, fail);
+      } else {
+        v.onseeked = () => resolve();
+        v.currentTime = time;
+      }
+    });
+  } finally {
+    clearTimeout(timer);
+    v.onloadeddata = v.onseeked = v.onerror = null;
+    if (time === undefined) v.pause();
+  }
+}
 
-async function* videoFrames(url: string, fps: number, total: number): AsyncIterable<Frame> {
-  const v = await openVideo(url);
-  const [w, h] = fit(v.videoWidth, v.videoHeight, FRAME_SIDE);
-  const ctx = canvas(w, h).getContext("2d", { willReadFrequently: true })!;
-  for (let i = 0; i < total; i++) {
-    await seek(v, i / fps);
-    ctx.drawImage(v, 0, 0, w, h);
-    yield { rgba: ctx.getImageData(0, 0, w, h).data, width: w, height: h };
+async function* videoFrames(file: File, fps: number, total: number): AsyncIterable<Frame> {
+  const v = await openVideo(file);
+  try {
+    const [w, h] = fit(v.videoWidth, v.videoHeight, FRAME_SIDE);
+    const ctx = canvas(w, h).getContext("2d", { willReadFrequently: true })!;
+    for (let i = 0; i < total; i++) {
+      if (i > 0) await videoFrame(v, i / fps);
+      ctx.drawImage(v, 0, 0, w, h);
+      yield { rgba: ctx.getImageData(0, 0, w, h).data, width: w, height: h };
+    }
+  } finally {
+    URL.revokeObjectURL(v.src);
   }
 }
