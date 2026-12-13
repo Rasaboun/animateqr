@@ -6,7 +6,8 @@ import { animatedOptions, defaultSettings, toOptions } from "../src/lib/settings
 for (const example of examples) {
   const { id, animated, dark } = example;
   const source = await Bun.file(`public/emoji/${id}.${animated ? "gif" : "webp"}`).bytes();
-  const settings = { ...defaultSettings, dark, look: "picture" as const, dotRatio: animated ? 0.55 : 0.35 };
+  // At 0.40 the heart box fails the half-size check. Keep these ratios local to the cards.
+  const settings = { ...defaultSettings, dark, look: "picture" as const, dotRatio: animated ? 0.45 : 0.35 };
   const opts = { version: 6, modulePx: previewModulePx(example) };
   const bytes = animated
     ? await generateGif(EXAMPLE_TEXT, { ...animatedOptions(settings), ...opts }, source)
