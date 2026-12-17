@@ -21,6 +21,8 @@
 - Fixed art codes with a see-through colour: PNG and JPEG output cut holes in the picture where
   SVG showed it. The QR colours are now laid over the picture in every format, so a clear light
   colour shows the picture in the light modules. Opaque colours draw exactly as before.
+- The studio offers a clear background for plain and picture codes, with a white plain code for
+  dark pictures. A clear picture code that doesn't scan offers to darken or brighten the picture.
 
 ## 0.2.0 (2026-12-09)
 

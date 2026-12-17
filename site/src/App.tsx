@@ -19,7 +19,7 @@ import {
 } from "./lib/engine";
 import { EXAMPLE_TEXT, type Example, emojiFile, exampleMedia, examples, previewPath, previewModulePx } from "./lib/examples";
 import { type Media, MediaError, readMedia } from "./lib/media";
-import { type Settings, animatedDots, animatedOptions, defaultSettings, effectiveDots, gifBudget, scanStatus, toOptions } from "./lib/settings";
+import { type Settings, animatedDots, animatedOptions, defaultSettings, downloadFormat, effectiveDots, gifBudget, isLightCode, scanStatus, shadeFix, toOptions } from "./lib/settings";
 import { spring } from "./components/Controls";
 import { type ExampleCode, Intro } from "./components/Landing";
 import { About, GitHubLink, TopBar } from "./components/Sections";
@@ -137,7 +137,7 @@ export default function App() {
     () => toOptions(settings, picture),
     // format, loop, fps and length don't change the still code
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings.look, settings.dark, settings.light, settings.size, settings.dotRatio, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
+    [settings.look, settings.dark, settings.light, settings.clear, settings.size, settings.dotRatio, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
   );
 
   // the first code after an empty field rises with the wave
@@ -364,6 +364,12 @@ export default function App() {
       set({ dotRatio: animatedMedia && ratio < animatedDots ? animatedDots : step });
     }
     if (fix === "ec") set({ ec: settings.ec === "" || settings.ec === "L" ? "M" : settings.ec === "M" ? "Q" : "H" });
+    // a white code needs a darker colour on a solid background
+    if (fix === "solid") set({ clear: false, ...(isLightCode(settings) ? { dark: defaultSettings.dark } : {}) });
+    if (fix === "shade") {
+      const brightness = shadeFix(settings);
+      if (brightness !== null) set({ brightness });
+    }
   };
 
   const save = async (file: File) => {
@@ -384,8 +390,9 @@ export default function App() {
     setBusy(true);
     try {
       if (shown.kind === "gif") return await save(new File([shown.bytes as BlobPart], `${name}.gif`, { type: "image/gif" }));
-      if (settings.format === "png") return await save(new File([shown.bytes as BlobPart], `${name}.png`, { type: "image/png" }));
-      if (settings.format === "jpeg") {
+      const format = downloadFormat(settings);
+      if (format === "png") return await save(new File([shown.bytes as BlobPart], `${name}.png`, { type: "image/png" }));
+      if (format === "jpeg") {
         const r = await makeStill(text, stillOptions, "jpeg", 92);
         if (!r.report.passed) say({ text: "Saved, but this JPEG might not scan" });
         return await save(new File([r.bytes as BlobPart], `${name}.jpg`, { type: "image/jpeg" }));

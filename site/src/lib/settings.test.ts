@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { animatedOptions, defaultSettings, fileSize, scanStatus, toOptions } from "./settings";
+import { animatedOptions, defaultSettings, downloadFormat, fileSize, isLightCode, scanStatus, shadeFix, toOptions } from "./settings";
 
 it("uses the same safer dots for the preview and GIF while preserving the still default", () => {
   const animated = { ...defaultSettings, look: "animated" as const };
@@ -39,4 +39,48 @@ it("keeps the displayed size on the correct side of the 10 MB cutoff", () => {
   expect(fileSize(9_999_999)).toBe("Under 10 MB");
   expect(fileSize(10_000_000)).toBe("10.0 MB");
   expect(fileSize(14_712_725)).toBe("14.7 MB");
+});
+
+it("makes the background see-through for plain and picture codes", () => {
+  const clear = { ...defaultSettings, clear: true };
+  expect(toOptions(clear).light).toEqual([255, 255, 255, 0]);
+  expect(toOptions({ ...clear, look: "picture" }, new Uint8Array()).light).toEqual([255, 255, 255, 0]);
+  // GIFs keep the light colour
+  expect(animatedOptions({ ...clear, look: "animated" }).light).toEqual([255, 255, 255, 255]);
+  expect(toOptions({ ...defaultSettings, light: "#fbf6ea" }).light).toEqual([251, 246, 234, 255]);
+});
+
+it("saves a clear code as PNG when JPEG is chosen", () => {
+  const jpeg = { ...defaultSettings, format: "jpeg" as const };
+  expect(downloadFormat({ ...jpeg, clear: true })).toBe("png");
+  expect(downloadFormat(jpeg)).toBe("jpeg");
+  expect(downloadFormat({ ...jpeg, clear: true, look: "picture" })).toBe("png");
+  expect(downloadFormat({ ...jpeg, clear: true, look: "animated" })).toBe("jpeg");
+});
+
+it("draws a bright colour on clear as a light code for dark pictures", () => {
+  const white = { ...defaultSettings, clear: true, dark: "#ffffff" };
+  expect(isLightCode(white)).toBe(true);
+  expect(toOptions(white).light).toEqual([0, 0, 0, 0]);
+  expect(isLightCode({ ...white, dark: "#14213d" })).toBe(false);
+  expect(isLightCode({ ...white, clear: false })).toBe(false);
+});
+
+it("keeps a white picture code in colour", () => {
+  const white = { ...defaultSettings, look: "picture" as const, clear: true, dark: "#ffffff", mono: true };
+  expect(toOptions(white, new Uint8Array()).art?.color).toBe("color");
+  expect(toOptions({ ...white, dark: "#000000" }, new Uint8Array()).art?.color).toBe("mono");
+});
+
+it("fixes a clear picture code through the picture's brightness", () => {
+  const picture = { ...defaultSettings, look: "picture" as const, clear: true };
+  // a dark code needs a brighter picture, a white one a darker picture
+  expect(shadeFix(picture)).toBe(1.2);
+  expect(shadeFix({ ...picture, dark: "#ffffff" })).toBe(0.8);
+  expect(shadeFix({ ...picture, dark: "#ffffff", brightness: 0.1 })).toBe(0);
+  expect(shadeFix({ ...picture, dark: "#ffffff", brightness: 0 })).toBe(null);
+  expect(shadeFix({ ...picture, brightness: 2 })).toBe(null);
+  // solid and plain codes keep their usual fixes
+  expect(shadeFix({ ...picture, clear: false })).toBe(null);
+  expect(shadeFix({ ...picture, look: "plain" })).toBe(null);
 });

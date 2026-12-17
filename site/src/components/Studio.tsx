@@ -13,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useKeyboardUp } from "../lib/keyboard";
 import { type Content, type Security, describe, locationProblem } from "../lib/content";
 import type { Media } from "../lib/media";
-import { type Ec, type Format, type Look, type ScanResult, type Settings, type Size, effectiveDots, effectiveSize, fileSize, gifBudget, presets, scanStatus, sizeLabel, sizePx } from "../lib/settings";
+import { type Ec, type Format, type Look, type ScanResult, type Settings, type Size, downloadFormat, effectiveDots, effectiveSize, fileSize, gifBudget, isClear, isLightCode, presets, scanStatus, shadeFix, sizeLabel, sizePx } from "../lib/settings";
 import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
 import { PhotoPlus } from "./Landing";
 import { QrImage } from "./QrImage";
@@ -28,7 +28,7 @@ export type Shown = {
   wave: boolean;
 };
 export type GifState = { phase: "idle" | "waiting" | "building" | "fitting" | "ready" | "error"; done: number; total: number };
-export type Fix = "dots" | "contrast" | "ec";
+export type Fix = "dots" | "contrast" | "ec" | "shade" | "solid";
 
 type Props = {
   content: Content;
@@ -76,7 +76,8 @@ export function Stage(p: Props) {
   const canFit = s?.kind === "gif" && (p.originalSize !== undefined || s.bytes.length >= gifBudget);
   return (
     <div className="stage-code" data-animated={isAnimated(p) || undefined}>
-      <div className="sheet">
+      {/* a clear code sits on a checkerboard: light under a dark code, dark under a light one */}
+      <div className="sheet" data-clear={isClear(p.settings) ? (isLightCode(p.settings) ? "dark" : "light") : undefined}>
         {/* while the first code is made the sheet stays blank: its pixels arrive on their own */}
         {s && p.text !== null ? (
           <QrImage src={s.url} modulePx={s.modulePx} wave={s.wave} alt={describe(p.content)} className="sheet-qr" />
@@ -135,6 +136,13 @@ export function Stage(p: Props) {
                     onClick={p.onToggleFit}
                   />
                 </section>
+              ) : s && p.text !== null && isLightCode(p.settings) && s.report.passed ? (
+                // a light code decodes here, but not every phone will read it
+                <Text type="supporting" color="secondary">
+                  {p.settings.look === "picture"
+                    ? "For iPhones: Android phones often miss white picture codes."
+                    : "For dark backgrounds. Some Android scanner apps miss white codes."}
+                </Text>
               ) : s && p.text !== null && (
                 <Text type="supporting" color="secondary" hasTabularNumbers>
                   {s.side} × {s.side} px
@@ -151,7 +159,14 @@ export function Stage(p: Props) {
 
 /** The one input bar: a picture, what the code opens, and its text. */
 export function Composer(p: Props) {
-  const colourError = p.error && /colours/.test(p.error) ? p.error : null;
+  const s = p.settings;
+  // a light code needs a clear background, which GIFs can't have
+  const colourError =
+    p.error && /colours/.test(p.error)
+      ? s.look === "animated" && s.clear
+        ? "Animated codes need a solid background: GIFs can't be see-through. Pick a darker code colour, or make a Plain or Picture code."
+        : p.error
+      : null;
   const contentError = p.error && !colourError ? p.error : null;
   const want = p.settings.look === "animated" ? "a GIF or a video" : "a picture, a GIF or a video";
   return (
@@ -235,7 +250,8 @@ export function Tools(p: Props & { open: boolean; covered: boolean }) {
             ))}
             <div className="pair" role="group" aria-label="Your colours">
               <ColourInput label="Dark" value={s.dark} onChange={(dark) => set({ dark })} />
-              <ColourInput label="Light" value={s.light} onChange={(light) => set({ light })} />
+              {/* picking a background colour makes the background solid again */}
+              <ColourInput label="Light" value={s.light} clear={isClear(s)} onChange={(light) => set({ light, clear: false })} />
             </div>
           </div>
         </Tool>
@@ -372,9 +388,15 @@ function More(p: Props) {
         <>
           <Slider label="Picture contrast" value={s.contrast} min={0} max={2} step={0.05} onChange={(contrast) => set({ contrast })} format={(v) => v.toFixed(2)} />
           <Slider label="Picture brightness" value={s.brightness} min={0} max={2} step={0.05} onChange={(brightness) => set({ brightness })} format={(v) => v.toFixed(2)} />
-          <Toggle label="Black and white picture" checked={s.mono} onChange={(mono) => set({ mono })} />
+          <Toggle
+            label="Black and white picture"
+            checked={s.mono && !isLightCode(s)}
+            onChange={(mono) => set({ mono })}
+            disabledMessage={isLightCode(s) ? "A white code keeps the picture's colours." : undefined}
+          />
         </>
       )}
+      <Background {...p} />
       <Option label="Error correction" help={ecHelp[s.ec]}>
         <Segmented<Ec | "auto">
           small
@@ -413,11 +435,76 @@ function More(p: Props) {
   );
 }
 
+/** Solid or see-through background; a see-through one takes a dark or a white code. */
+function Background(p: Props) {
+  const { settings: s, set } = p;
+  if (s.look === "animated") {
+    return (
+      <Option label="Background" help="GIFs can't have a clear background.">
+        <Segmented small label="Background" value="solid" onChange={() => {}} options={[{ value: "solid", label: "Solid" }, { value: "clear", label: "Clear", disabled: true }]} />
+      </Option>
+    );
+  }
+  const light = isLightCode(s);
+  const help = !s.clear
+    ? undefined
+    : s.look === "picture"
+      ? light
+        ? "White modules over your picture. iPhones read it where the picture is dark; Android phones often don't. For both, make a Plain white code."
+        : s.mono
+          ? "Dark modules and the picture's dark parts on a see-through background. It reads on a light surface."
+          : "Dark modules over your picture, with a see-through margin. It reads where the picture is light."
+      : light
+        ? "A white code for dark pictures. iPhones read it; some Android scanner apps don't."
+        : "Lay it on a light surface: whatever is behind it shows through.";
+  return (
+    <Option label="Background" help={help}>
+      <Segmented<"solid" | "clear">
+        small
+        label="Background"
+        value={s.clear ? "clear" : "solid"}
+        // JPEG has no transparency, so a clear code downloads as PNG
+        onChange={(v) => set(v === "clear" ? { clear: true, ...(s.format === "jpeg" ? { format: "png" } : {}) } : { clear: false })}
+        options={[
+          { value: "solid", label: "Solid" },
+          { value: "clear", label: "Clear" },
+        ]}
+      />
+      {/* white picture codes read reliably on iPhones only, so they aren't offered; a plain one reads on Android too */}
+      {s.clear && (s.look === "plain" || light) && (
+        <Button
+          label={light ? "Dark code, for light surfaces" : "White code, for dark pictures"}
+          variant="secondary"
+          size="sm"
+          onClick={() => set({ dark: light ? "#000000" : "#ffffff" })}
+        />
+      )}
+    </Option>
+  );
+}
+
 function ScanBadge({ report, checking, settings, onFix }: { report: ScanResult | null; checking: boolean; settings: Settings; onFix: (f: Fix) => void }) {
   const status = checking || !report ? null : scanStatus(report);
   const state = !status ? (checking ? "checking" : "none") : status.warning ? "warn" : "ok";
-  const fix: Fix = report?.lowContrast ? "contrast" : settings.look !== "plain" && effectiveDots(settings) < 1 ? "dots" : "ec";
-  const fixLabel = { contrast: "Use more contrast", dots: "Use bigger dots", ec: "Use stronger error correction" }[fix];
+  // a clear picture code reads by its picture: bigger dots don't help, so shade
+  // the picture, then give up the clear background
+  const fix: Fix =
+    isClear(settings) && settings.look === "picture"
+      ? shadeFix(settings) !== null
+        ? "shade"
+        : "solid"
+      : report?.lowContrast
+        ? "contrast"
+        : settings.look !== "plain" && effectiveDots(settings) < 1
+          ? "dots"
+          : "ec";
+  const fixLabel = {
+    contrast: "Use more contrast",
+    dots: "Use bigger dots",
+    ec: "Use stronger error correction",
+    shade: isLightCode(settings) ? "Darken the picture" : "Brighten the picture",
+    solid: "Use a solid background",
+  }[fix];
   return (
     <motion.div layout className={`badge badge-${state}`} transition={spring} title={report?.decodedText ?? undefined}>
       <AnimatePresence mode="popLayout" initial={false}>
@@ -487,11 +574,12 @@ const ecHelp: Record<Ec, string> = {
 };
 
 /** A native colour picker behind a swatch: Astryx has no colour input. */
-function ColourInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+function ColourInput({ label, value, clear, onChange }: { label: string; value: string; clear?: boolean; onChange: (v: string) => void }) {
+  const title = clear ? `${label} colour: clear` : `${label} colour`;
   return (
-    <label className="colour-input" title={`${label} colour`}>
-      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={`${label} colour`} />
-      <span className="colour-dot" style={{ background: value }} aria-hidden />
+    <label className="colour-input" title={title}>
+      <input type="color" value={value} onChange={(e) => onChange(e.target.value)} aria-label={title} />
+      <span className={clear ? "colour-dot colour-dot-clear" : "colour-dot"} style={clear ? undefined : { background: value }} aria-hidden />
     </label>
   );
 }
@@ -595,7 +683,7 @@ export function Download(p: Props & { onCopied: () => void; onRebuild: () => voi
         ? "Make the GIF"
         : canShareFiles
           ? "Save or share"
-          : `Download ${animated ? "GIF" : s.format.toUpperCase()}`;
+          : `Download ${animated ? "GIF" : downloadFormat(s).toUpperCase()}`;
   return (
     <ButtonGroup label="Download">
       <Button
@@ -616,10 +704,10 @@ export function Download(p: Props & { onCopied: () => void; onRebuild: () => voi
         {!animated && (
           <>
             <DropdownMenuGroup title="Format">
-              <DropdownMenuRadioGroup label="Format" value={s.format} onChange={(f) => p.set({ format: f as Format })}>
+              <DropdownMenuRadioGroup label="Format" value={downloadFormat(s)} onChange={(f) => p.set({ format: f as Format })}>
                 <DropdownMenuRadioItem value="png" label="PNG" />
                 <DropdownMenuRadioItem value="svg" label="SVG" description="Sharp at any size, for print" />
-                <DropdownMenuRadioItem value="jpeg" label="JPEG" />
+                <DropdownMenuRadioItem value="jpeg" label="JPEG" isDisabled={isClear(s)} description={isClear(s) ? "No clear background in JPEG" : undefined} />
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
             <DropdownMenuDivider />
