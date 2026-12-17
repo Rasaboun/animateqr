@@ -70,6 +70,19 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
   - The light colour must be at least **20% brighter** than the dark one, measured as BT.601
     luma after compositing over white. 20% is the lowest passing contrast grade in
     ISO/IEC 15415.
+  - **Light codes:** when the light colour is fully transparent, the dark colour may instead
+    be at least 20% brighter than it after compositing over black. That is a code for dark
+    backgrounds, such as white modules printed straight onto a photo: the QR standard's dark
+    modules are the bright ones. Any other light colour keeps the usual order, so swapped
+    colours that are opaque or nearly so are refused. GIF output needs opaque colours.
+  - **Who reads light codes** (tested 2026-12-17 on rendered images laid on photos, and with
+    one phone, not Android, from a screen): Apple Vision and the phone read every plain and
+    art light code. Google's ML Kit barcode reader, run on the images in an Android emulator,
+    read every plain light code (14 of 14) but only 11 of 18 art ones: their bright modules
+    are small dots, and whether it reads one changes with the dot size and the text. Android
+    camera apps through a real lens were not tested. ZXing read none, and with its inverted
+    option only those on dark backgrounds, not on a mid-bright photo. So `check()` passing a
+    light art code is weaker evidence for Android than for iPhones.
 - **Every option has its own default.** Leaving it out uses the library default. That is the
   single source of truth for every package.
 
@@ -84,19 +97,24 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
    - `Mono` turns it into the code's two colours, split at mid-brightness (128). Transparent
      areas and padding count as white, so they stay light.
 4. **Draw each module:**
-   - *function* modules are solid in the QR colour;
+   - *function* modules are filled with the QR colour;
    - *data* modules get a centred **dot** in the true QR colour, and the rest of the module
      shows the picture.
+   - The QR colour is laid over the picture with Porter-Duff "over", as the SVG draws it: an
+     opaque colour covers the picture, a see-through one lets it show, and a fully transparent
+     one leaves it unchanged. So a clear light colour shows the picture in the light modules
+     rather than cutting holes in it.
    - In colour the dot is exactly `module_px × dot_ratio` wide, centred: it spans
      `(module_px − width) / 2` to `(module_px + width) / 2` on both axes. Each pixel of the
      module gets the share of it the dot covers on each axis; their product, × 255 and rounded,
-     is the weight of the QR colour in that pixel. The two are mixed by how much of each
-     shows: with `a = picture alpha × (255 − weight)` and `b = qr alpha × weight`, each colour
-     channel is `(picture × a + qr × b + (a + b) × 127 / 255) / (a + b)` and the alpha is
-     `(a + b + 127) / 255` (the picture pixel when `a + b` is 0). For opaque colours that is
-     `(picture × (255 − weight) + qr × weight + 127) / 255`, and a see-through colour's
-     invisible RGB never tints the mix. Weight 255 is the QR colour itself, 0 the picture pixel,
-     so a dot whose edges fall on whole pixels has no mixed pixels.
+     is the weight of the QR colour in that pixel. The QR colour counts by its weight times its
+     alpha: with `s = qr alpha × weight`, `a = picture alpha × (65025 − s)` and `b = s × 255`,
+     each colour channel is `(picture × a + qr × b + (a + b) × 127 / 255) / (a + b)` and the
+     alpha is `(a + b + 32512) / 65025` (the picture pixel when `a + b` is 0). For opaque
+     colours that is `(picture × (255 − weight) + qr × weight + 127) / 255`, and a see-through
+     colour's invisible RGB never tints the result. Function modules and whole dot pixels have
+     weight 255, so an opaque QR colour is the colour itself; weight 0 is the picture pixel, so
+     a dot whose edges fall on whole pixels has no mixed pixels.
    - In mono the code keeps its two colours, so the dot is whole pixels: the side with equal
      margins nearest to `module_px × dot_ratio`, ties going to the larger dot (a margin within a
      thousandth of a pixel of a half counts as the half). Its size has the parity of the module
@@ -115,6 +133,11 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 **Transparency:**
 - Picture pixels are laid over the light colour with Porter-Duff "over".
 - With a see-through light colour, transparent picture areas stay see-through.
+- With a clear light colour and a white dark one, an art code is a light code drawn on the
+  picture: white modules over the photo, readable where the photo is dark.
+- The SVG lays the picture over a background rectangle in the light colour. With a light
+  colour that is partly see-through (neither clear nor opaque), transparent and padded picture
+  areas show that colour twice in the SVG and once in the raster.
 
 ## Picture preparation
 
@@ -162,6 +185,11 @@ This is integer and fixed-point maths only, so results are identical on every pl
 `check(image, expected_text)` decodes a finished image with `rqrr` and reports `passed`,
 `decoded_text` and `low_contrast`.
 - **Soft edges:** it retries on a copy split at mid-grey, for codes with soft edges.
+- **Transparency:** see-through pixels are read over white. When that fails on an image with
+  see-through pixels, it reads the image again as a light code: over black, with brightness
+  flipped, so the rules below judge the bright modules as the dark ones. A pass therefore means
+  the code reads over white or, for a light code, over a dark background. Only images with
+  see-through pixels get this second read, so an opaque light-on-dark image fails as before.
 - **A code counts as unreadable (`low_contrast`)** when, within the code itself and ignoring the
   darkest and lightest 2% of its pixels:
   - its dark and light differ by less than **20%**, because cameras miss faint codes; or

@@ -176,3 +176,109 @@ fn check_passes_a_small_sharp_code_in_a_large_image() {
     let canvas = Image::from_rgba(side, side, canvas).unwrap();
     assert!(check(&canvas, text).passed);
 }
+
+/// `text` as a light code: dark modules drawn in `bright`, everything else
+/// fully transparent, for laying on a dark picture.
+fn light_code(text: &str, bright: u8) -> Image {
+    let mut s = Style::default();
+    s.dark = [bright, bright, bright, 255];
+    s.light = [0, 0, 0, 0];
+    Renderer::cpu()
+        .render(&Code::encode(text, &EncodeOptions::default()).unwrap(), &s)
+        .unwrap()
+}
+
+/// `img` laid over the opaque grey `g`.
+fn over_grey(img: &Image, g: u8) -> Image {
+    let px = img
+        .pixels()
+        .chunks(4)
+        .flat_map(|p| {
+            let a = p[3] as u32;
+            let c = |v: u8| ((v as u32 * a + g as u32 * (255 - a) + 127) / 255) as u8;
+            [c(p[0]), c(p[1]), c(p[2]), 255]
+        })
+        .collect();
+    Image::from_rgba(img.width(), img.height(), px).unwrap()
+}
+
+/// Reads `img` with rxing set to also try the image inverted, as ZXing apps
+/// that support light-on-dark codes do.
+fn rxing_inverted(img: &Image) -> Option<String> {
+    let grey: Vec<u8> = common::luma(
+        &image::RgbaImage::from_raw(img.width(), img.height(), img.pixels().to_vec()).unwrap(),
+    );
+    let mut hints = rxing::DecodeHints::default()
+        .with(rxing::DecodeHintValue::TryHarder(true))
+        .with(rxing::DecodeHintValue::AlsoInverted(true));
+    rxing::helpers::detect_in_luma_with_hints(grey, img.width(), img.height(), None, &mut hints)
+        .ok()
+        .map(|r| r.getText().to_string())
+}
+
+// A light code (white on clear, as printed over a dark photo) is invisible on
+// white, so check() reads it over black with brightness flipped. An inverted
+// reader reads the same thing; opaque white-on-black is not read as a light
+// code, because check() keeps its promise to readers that only take dark on
+// light (most ZXing apps).
+#[test]
+fn check_reads_light_codes_over_black() {
+    let text = "https://example.com";
+    let white = light_code(text, 255);
+    let r = check(&white, text);
+    assert!(r.passed && !r.low_contrast, "{r:?}");
+    assert_eq!(rxing_inverted(&over_grey(&white, 0)).as_deref(), Some(text));
+    assert!(!check(&over_grey(&white, 0), text).passed);
+    // the SVG draws the same code
+    let code = Code::encode(text, &EncodeOptions::default()).unwrap();
+    let mut s = Style::default();
+    s.dark = [255; 4];
+    s.light = [0, 0, 0, 0];
+    let svg = common::rasterize_svg(&animateqr::svg(&code, &s).unwrap());
+    assert!(check(&svg, text).passed);
+}
+
+/// `img` laid over black with its brightness flipped: a light code as a
+/// reader that inverts light-on-dark codes sees it.
+fn flipped(img: &Image) -> Image {
+    let px = over_grey(img, 0)
+        .pixels()
+        .chunks(4)
+        .flat_map(|p| [255 - p[0], 255 - p[1], 255 - p[2], 255])
+        .collect();
+    Image::from_rgba(img.width(), img.height(), px).unwrap()
+}
+
+// Over black a flipped light code is judged like any other: grey 200 is 4.6
+// times as bright as black once flipped (55 on 255), grey 120 only 1.9 times.
+// The dim one check() passes survives the damaged copies with both readers.
+#[test]
+fn light_codes_need_the_same_contrast() {
+    let text = "https://example.com";
+    assert!(check(&light_code(text, 200), text).passed);
+    common::assert_scans(&flipped(&light_code(text, 200)), text);
+    let r = check(&light_code(text, 120), text);
+    assert!(!r.passed && r.low_contrast, "{r:?}");
+}
+
+// A picture code with a clear light colour and white dots reads as a light
+// code too when the picture is dark: its light function modules are clear.
+#[test]
+fn check_reads_light_picture_codes() {
+    let text = "https://example.com";
+    let code = Code::encode(text, &EncodeOptions::default()).unwrap();
+    let mut s = Style::default();
+    s.dark = [255; 4];
+    s.light = [0, 0, 0, 0];
+    let picture = animateqr::Picture::from_rgba(
+        16,
+        16,
+        [60, 40, 20, 255].repeat(256),
+        &animateqr::Limits::default(),
+    )
+    .unwrap();
+    let img = Renderer::cpu()
+        .render_art(&code, &s, &picture, &animateqr::ArtOptions::default())
+        .unwrap();
+    assert!(check(&img, text).passed);
+}

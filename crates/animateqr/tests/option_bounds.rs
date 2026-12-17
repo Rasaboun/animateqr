@@ -171,6 +171,47 @@ fn see_through_dark_is_judged_over_white() {
     assert!(matches!(r, Err(Error::InvalidOption(m)) if m.contains("opaque")));
 }
 
+// A fully transparent light colour can carry a light code for dark backgrounds: then the dark colour must be at least 51 brighter over black. White at alpha a looks like grey a over black and like white over white, so on clear alpha 51 works and 50 is refused. A light colour that is only nearly transparent keeps the usual order, and so do opaque colours.
+#[test]
+fn light_codes_are_judged_over_black() {
+    let a = ArtOptions::default();
+    let pair = |dark, light| {
+        style(|s| {
+            s.dark = dark;
+            s.light = light;
+        })
+    };
+    let clear = [0, 0, 0, 0];
+    let mut ok = plain(&pair(grey(255), clear));
+    ok.extend(artful(&pair(grey(255), clear), &a).into_iter().take(2)); // render_art, svg_art
+    ok.extend(plain(&pair([255, 255, 255, 51], clear)));
+    assert_ok("white on clear", ok);
+    assert_refused(
+        "white at alpha 50 on clear",
+        "dark",
+        plain(&pair([255, 255, 255, 50], clear)),
+    );
+    assert_refused(
+        "white on black at alpha 1",
+        "dark",
+        plain(&pair(grey(255), [0, 0, 0, 1])),
+    );
+    assert_refused(
+        "white on opaque black",
+        "dark",
+        all(&pair(grey(255), grey(0)), &a),
+    );
+    let on = |light| pair(grey(255), light);
+    let r = Renderer::cpu().gif_writer(
+        &code(),
+        &on([0, 0, 0, 0]),
+        &a,
+        Vec::new(),
+        &GifOptions::default(),
+    );
+    assert!(matches!(r, Err(Error::InvalidOption(m)) if m.contains("opaque")));
+}
+
 // ---------------------------------------------------------------------------
 // Art options
 

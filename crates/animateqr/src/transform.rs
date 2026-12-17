@@ -20,20 +20,23 @@ pub(crate) fn over(p: Rgba, background: Rgba) -> Rgba {
     [c(0), c(1), c(2), ((d + 127) / 255) as u8]
 }
 
-/// `top` mixed into `under` with weight `w` out of 255, each colour counted
-/// by how much of it shows (its alpha), so a see-through colour's RGB never
-/// tints the result. 0 gives `under`; 255 gives `top` unless `top` is fully
-/// transparent. Two opaque colours give exactly
-/// `(under * (255 - w) + top * w + 127) / 255` per channel.
+/// `top` laid over `under` (Porter-Duff "over") where it covers `w` out of
+/// 255 of the pixel: the share it covers counts like its alpha. A see-through
+/// `top` lets `under` show and its invisible RGB never tints the result; a
+/// fully transparent one changes nothing. 0 gives `under`; 255 gives
+/// [`over`]`(top, under)`. An opaque `top` gives exactly
+/// `(under * (255 - w) + top * w + 127) / 255` per channel over an opaque `under`.
 pub(crate) fn mix(under: Rgba, top: Rgba, w: u8) -> Rgba {
-    let (a, b) = (under[3] as u32 * (255 - w as u32), top[3] as u32 * w as u32);
-    // 255 x the resulting alpha
+    // the share of the pixel `top` shows through, out of 255 x 255
+    let s = top[3] as u64 * w as u64;
+    let (a, b) = (under[3] as u64 * (65025 - s), s * 255);
+    // 255 x 255 x the resulting alpha
     let d = a + b;
     if d == 0 {
         return under;
     }
-    let c = |i: usize| ((under[i] as u32 * a + top[i] as u32 * b + d * 127 / 255) / d) as u8;
-    [c(0), c(1), c(2), ((d + 127) / 255) as u8]
+    let c = |i: usize| ((under[i] as u64 * a + top[i] as u64 * b + d * 127 / 255) / d) as u8;
+    [c(0), c(1), c(2), ((d + 32512) / 65025) as u8]
 }
 
 /// Lays every pixel of `img` over `background`.
@@ -592,6 +595,56 @@ mod tests {
                     let got = super::mix([u as u8, 0, 0, 255], [v as u8, 0, 0, 255], w as u8);
                     assert_eq!(got[0] as u32, (u * (255 - w) + v * w + 127) / 255);
                     assert_eq!(got[3], 255);
+                }
+            }
+        }
+    }
+
+    // An opaque colour mixes into a see-through picture exactly as before
+    // colours were laid over the picture: the old weighted mix, written out.
+    #[test]
+    fn mix_of_an_opaque_colour_is_unchanged_over_see_through_pictures() {
+        let old = |under: [u8; 4], top: [u8; 4], w: u32| {
+            let (a, b) = (under[3] as u32 * (255 - w), top[3] as u32 * w);
+            let d = a + b;
+            if d == 0 {
+                return under;
+            }
+            let c =
+                |i: usize| ((under[i] as u32 * a + top[i] as u32 * b + d * 127 / 255) / d) as u8;
+            [c(0), c(1), c(2), ((d + 127) / 255) as u8]
+        };
+        for w in 0..=255u32 {
+            for ua in [0, 1, 77, 128, 200, 254, 255] {
+                for u in 0..=255u8 {
+                    for v in [0, 1, 127, 128, 254, 255, u ^ 0x5a] {
+                        let (under, top) = ([u, 255 - u, 9, ua], [v, 3, 250, 255]);
+                        assert_eq!(super::mix(under, top, w as u8), old(under, top, w));
+                    }
+                }
+            }
+        }
+    }
+
+    // A see-through colour is laid over what is under it: fully covering, it
+    // is `over`; fully transparent, it changes nothing at any weight.
+    #[test]
+    fn mix_lays_see_through_colours_over_the_picture() {
+        for ua in [0, 1, 128, 255] {
+            for ta in [0, 1, 64, 128, 200, 254, 255] {
+                for u in (0..=255u8).step_by(5) {
+                    for v in [0, 90, 255] {
+                        let (under, top) = ([u, 40, 255 - u, ua], [v, 255 - v, 7, ta]);
+                        assert_eq!(super::mix(under, top, 255), over(top, under));
+                        for w in [0, 1, 100, 128, 254] {
+                            let got = super::mix(under, top, w);
+                            if ta == 0 || w == 0 {
+                                assert_eq!(got, under);
+                            } else if ua == 255 {
+                                assert_eq!(got[3], 255, "{under:?} {top:?} {w}");
+                            }
+                        }
+                    }
                 }
             }
         }

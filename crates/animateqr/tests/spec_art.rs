@@ -150,6 +150,8 @@ fn each_pixel(
 
 // Function modules and the quiet zone look exactly as in the plain code, whatever the picture.
 // (Function modules: finders, separators, timing, alignment, format and version information.)
+// That holds for opaque colours; a see-through one lets the picture show
+// (see_through_qr_colours_are_laid_over_the_picture).
 #[test]
 fn function_modules_and_quiet_zone_match_basic_render() {
     let s = style();
@@ -603,8 +605,8 @@ fn dot_edges_mix_only_what_shows_of_see_through_colours() {
         },
     );
     assert!(edges > 0);
-    // invisible black light over an opaque red picture: a light dot's edge is red, fading out
-    // where covered, with no dark ring
+    // invisible black light over an opaque red picture: a light dot, edge and all, shows the
+    // red picture unchanged, with no dark ring and no hole
     s.light = [0, 0, 0, 0];
     let pic = picture(8, 8, |_, _| [255, 0, 0, 255]);
     each_pixel(
@@ -613,13 +615,71 @@ fn dot_edges_mix_only_what_shows_of_see_through_colours() {
         &a,
         &render(code, &s, &pic, &a),
         |got, want, spot| {
-            if let Spot::Edge(_, _, w) = spot
-                && want == s.light
-            {
-                assert_eq!(got, [255, 0, 0, 255 - w as u8]);
+            if matches!(spot, Spot::Edge(..) | Spot::Dot(..)) && want == s.light {
+                assert_eq!(got, [255, 0, 0, 255]);
             }
         },
     );
+}
+
+/// `qr` laid over `pic` (Porter-Duff "over") where it covers `w` out of 255
+/// of the pixel, in floating point: RGB and alpha, 0 to 255.
+fn laid_over(pic: Rgba, qr: Rgba, w: u32) -> [f64; 4] {
+    let s = qr[3] as f64 / 255.0 * w as f64 / 255.0;
+    let p = pic[3] as f64 / 255.0;
+    let a = s + p * (1.0 - s);
+    let c = |i: usize| (qr[i] as f64 * s + pic[i] as f64 * p * (1.0 - s)) / a;
+    [c(0), c(1), c(2), a * 255.0]
+}
+
+// A see-through QR colour is laid over the picture, as the SVG draws it: function modules, dots
+// and dot edges let the picture show, so over an opaque picture the code area has no see-through
+// pixel. The quiet zone stays the light colour.
+#[test]
+fn see_through_qr_colours_are_laid_over_the_picture() {
+    let code = &codes()[1];
+    let colours: [(Rgba, Rgba); 4] = [
+        ([20, 30, 90, 255], [240, 230, 200, 0]),   // clear light
+        ([255, 255, 255, 255], [0, 0, 0, 0]),      // a light code: white on clear
+        ([20, 30, 90, 128], [240, 230, 200, 255]), // half see-through dark
+        ([20, 30, 90, 255], [240, 230, 200, 128]), // half see-through light
+    ];
+    // 0.55 of a 10 px module has mixed edge pixels, 0.6 has none
+    for ((dark, light), ratio) in colours.into_iter().flat_map(|c| [(c, 0.55), (c, 0.6)]) {
+        let mut s = style();
+        (s.dark, s.light) = (dark, light);
+        let pic = noise_for(code, &s);
+        let mut a = ArtOptions::default();
+        a.dot_ratio = ratio;
+        let img = render(code, &s, &pic, &a);
+        let plain = Renderer::cpu().render(code, &s).unwrap();
+        let (px, qz, size) = (s.module_px, s.quiet_zone, code.size() as u32);
+        let mut seen = 0;
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                let (got, qr) = (img.pixel(x, y), plain.pixel(x, y));
+                let (mx, my) = ((x / px).wrapping_sub(qz), (y / px).wrapping_sub(qz));
+                if mx >= size || my >= size {
+                    assert_eq!(got, light, "quiet zone ({x},{y})");
+                    continue;
+                }
+                let p = pic.as_image().pixel(x - qz * px, y - qz * px);
+                let w = match spot(code, &s, &a, x, y) {
+                    Spot::Fixed | Spot::Dot(..) => 255,
+                    Spot::Edge(_, _, w) => w,
+                    Spot::Picture(..) => 0,
+                };
+                let want = laid_over(p, qr, w);
+                let at = format!("{dark:?} on {light:?} at {ratio}, ({x},{y}) {p:?} {w}");
+                assert_eq!(got[3], 255, "{at}: {got:?}");
+                for c in 0..3 {
+                    assert!((got[c] as f64 - want[c]).abs() <= 1.0, "{at}: {got:?}");
+                }
+                seen += (qr[3] < 255 && w > 0) as u32;
+            }
+        }
+        assert!(seen > 0);
+    }
 }
 
 // In mono, transparent picture pixels still show the light colour when it is darker than mid-grey.

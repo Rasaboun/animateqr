@@ -10,6 +10,17 @@
 - Rust and JavaScript now support compact GIFs (`GifOptions.compact`, `compactGif`),
   byte budgets (`fit_gif`, `fitGif`), preview checks (`check_preview`, `checkPreview`)
   and animation checks (`check_gif`, `checkGif`).
+- Light codes for dark backgrounds: with a fully transparent light colour, the dark colour may
+  be the brighter one (white on clear, say), judged over black. iPhones and Google's ML Kit
+  barcode reader read plain light codes; many ZXing-based Android scanner apps don't, and
+  light art codes read reliably only on iPhones. GIF output still needs opaque colours.
+- `check()` reads an image with see-through pixels a second time, as a light code over black
+  with its brightness flipped, when it doesn't read over white. So a bright colour on a clear
+  background that used to fail as too faint now passes, as a code for dark backgrounds.
+- The CLI's low-contrast hint no longer assumes the dark colour is the darker one.
+- Fixed art codes with a see-through colour: PNG and JPEG output cut holes in the picture where
+  SVG showed it. The QR colours are now laid over the picture in every format, so a clear light
+  colour shows the picture in the light modules. Opaque colours draw exactly as before.
 
 ## 0.2.0 (2026-12-09)
 
