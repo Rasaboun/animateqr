@@ -58,8 +58,19 @@ export function Segmented<T extends string>({
   );
 }
 
-export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return <Switch label={label} value={checked} onChange={(c) => onChange(c)} labelPosition="start" labelSpacing="spread" width="100%" />;
+export function Toggle({ label, checked, onChange, disabledMessage }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabledMessage?: string }) {
+  return (
+    <Switch
+      label={label}
+      value={checked}
+      onChange={(c) => onChange(c)}
+      isDisabled={disabledMessage !== undefined}
+      disabledMessage={disabledMessage}
+      labelPosition="start"
+      labelSpacing="spread"
+      width="100%"
+    />
+  );
 }
 
 export function Slider({
