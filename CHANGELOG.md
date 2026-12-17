@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.3.0 (2026-12-17)
+
 - Fixed video imports that stalled in iPhone Safari.
 - The studio checks the preview as the dots change and identifies the first
   frame that fails to decode at full or half size.
