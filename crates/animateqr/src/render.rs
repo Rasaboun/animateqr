@@ -59,6 +59,8 @@ impl Renderer {
 /// Draws the art code onto `out` from a prepared picture `layer`.
 /// `out` is `side_px` square with a light quiet zone; every module is
 /// overwritten, so the same `out` can be reused frame after frame.
+/// QR colours are laid over the picture, as the SVG draws them: an opaque
+/// one covers it, a see-through one lets it show.
 pub(crate) fn compose_into(
     code: &Code,
     style: &Style,
@@ -83,7 +85,8 @@ pub(crate) fn compose_into(
             } else {
                 style.light
             };
-            if code.role(x, y) == ModuleRole::Function {
+            let function = code.role(x, y) == ModuleRole::Function;
+            if function && qr[3] == 255 {
                 paint_module(out, style, x, y, qr);
                 continue;
             }
@@ -92,6 +95,13 @@ pub(crate) fn compose_into(
                 let o = (((y + qz) * px + sy) * ow + (x + qz) * px) * 4;
                 let l = ((y * px + sy) * lw + x * px) * 4;
                 let (row, pic) = (&mut dst[o..o + px * 4], &src[l..l + px * 4]);
+                if function {
+                    // a see-through function module: the picture shows through it
+                    for (d, p) in row.as_chunks_mut::<4>().0.iter_mut().zip(pic.as_chunks().0) {
+                        *d = mix(*p, qr, 255);
+                    }
+                    continue;
+                }
                 if !(lo..hi).contains(&sy) {
                     row.copy_from_slice(pic);
                     continue;
@@ -100,7 +110,7 @@ pub(crate) fn compose_into(
                 row[hi * 4..].copy_from_slice(&pic[hi * 4..]);
                 for sx in lo..hi {
                     let c = match weights[sy * px + sx] {
-                        255 => qr,
+                        255 if qr[3] == 255 => qr,
                         w => mix(pic[sx * 4..sx * 4 + 4].try_into().unwrap(), qr, w),
                     };
                     row[sx * 4..sx * 4 + 4].copy_from_slice(&c);

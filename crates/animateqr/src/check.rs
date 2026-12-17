@@ -97,6 +97,11 @@ const MIN_RATIO_TIMES_2: u32 = 5;
 /// reads such faint codes, phone cameras often don't), or when its light
 /// pixels are less than 2.5 times as bright as its dark ones (ZXing-based
 /// readers miss those).
+///
+/// See-through pixels are read over white. When that fails on an image with
+/// see-through pixels, it is read again as a light code for dark backgrounds:
+/// over black, with brightness flipped, so the same rules judge its bright
+/// modules as the dark ones.
 pub fn check(image: &Image, expected_text: &str) -> ScanReport {
     if image.width() == 0 || image.height() == 0 {
         // nothing to decode (and rqrr panics on an empty side)
@@ -106,18 +111,42 @@ pub fn check(image: &Image, expected_text: &str) -> ScanReport {
             low_contrast: false,
         };
     }
-    let grey: Vec<u8> = image
+    let w = image.width() as usize;
+    let on_white = scan(&brightness(image, 255, false), w, expected_text);
+    let see_through = image.pixels().as_chunks::<4>().0.iter().any(|p| p[3] < 255);
+    if on_white.passed || !see_through {
+        return on_white;
+    }
+    let light_code = scan(&brightness(image, 0, true), w, expected_text);
+    // keep what the read over white found, unless it found nothing at all
+    let found = on_white.decoded_text.is_some() || on_white.low_contrast;
+    if light_code.passed || !found {
+        light_code
+    } else {
+        on_white
+    }
+}
+
+/// Brightness of each pixel of `image` laid over the grey `backdrop`,
+/// flipped (255 − v) when `flip` is set.
+fn brightness(image: &Image, backdrop: u8, flip: bool) -> Vec<u8> {
+    let g = backdrop as u32;
+    image
         .pixels()
         .as_chunks::<4>()
         .0
         .iter()
         .map(|p| {
-            // composite over white, then take brightness
             let a = p[3] as u32;
-            let c = |v: u8| ((v as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
-            luma([c(p[0]), c(p[1]), c(p[2]), 255])
+            let c = |v: u8| ((v as u32 * a + g * (255 - a) + 127) / 255) as u8;
+            let v = luma([c(p[0]), c(p[1]), c(p[2]), 255]);
+            if flip { 255 - v } else { v }
         })
-        .collect();
+        .collect()
+}
+
+/// Decodes the brightness image `grey`, `w` pixels wide.
+fn scan(grey: &[u8], w: usize, expected_text: &str) -> ScanReport {
     let (mut decoded_text, mut low_contrast) = (None, false);
     // rqrr's adaptive threshold misses some codes with soft edges, so retry
     // on a copy split at mid-grey.
@@ -125,8 +154,8 @@ pub fn check(image: &Image, expected_text: &str) -> ScanReport {
         .iter()
         .map(|&v| if v < 128 { 0 } else { 255 })
         .collect();
-    for buf in [&grey, &split] {
-        let (texts, low) = decode_all(buf, &grey, image.width() as usize);
+    for buf in [grey, &split] {
+        let (texts, low) = decode_all(buf, grey, w);
         low_contrast |= low;
         for text in texts {
             if text == expected_text {

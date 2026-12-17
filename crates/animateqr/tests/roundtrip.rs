@@ -72,6 +72,14 @@ fn colours(min_ratio: f64) -> impl Strategy<Value = (Rgba, Rgba)> {
         })
 }
 
+/// A bright opaque colour on a fully transparent one, whatever its RGB: a
+/// light code, which colours() never makes (it filters on the gap over white).
+fn light_code_colours() -> impl Strategy<Value = (Rgba, Rgba)> {
+    (any::<[u8; 3]>(), any::<[u8; 3]>())
+        .prop_map(|(d, l)| ([d[0], d[1], d[2], 255], [l[0], l[1], l[2], 0]))
+        .prop_filter("not bright", |&(d, _)| brightness(d) >= 128.0)
+}
+
 fn levels() -> impl Strategy<Value = EcLevel> {
     prop::sample::select(vec![EcLevel::L, EcLevel::M, EcLevel::Q, EcLevel::H])
 }
@@ -102,16 +110,30 @@ fn write_and_read_back(code: &Code, style: &Style, format: Format) -> image::Rgb
 
 /// Grey level of each pixel over white (BT.601), as a scanner sees it.
 fn grey(img: &image::RgbaImage) -> Vec<u8> {
+    grey_over(img, 255)
+}
+
+/// Grey level of each pixel over the grey `backdrop` (BT.601).
+fn grey_over(img: &image::RgbaImage, backdrop: u32) -> Vec<u8> {
     img.as_raw()
         .as_chunks::<4>()
         .0
         .iter()
         .map(|p| {
             let a = p[3] as u32;
-            let c = |v: u8| (v as u32 * a + 255 * (255 - a) + 127) / 255;
+            let c = |v: u8| (v as u32 * a + backdrop * (255 - a) + 127) / 255;
             ((77 * c(p[0]) + 150 * c(p[1]) + 29 * c(p[2]) + 128) >> 8) as u8
         })
         .collect()
+}
+
+/// Where a code is meant to be seen: a dark code over white, or a light code
+/// (bright on a see-through background) over black, read inverted as a
+/// reader that takes light-on-dark codes reads it.
+#[derive(Clone, Copy, Debug)]
+enum Setting {
+    OnWhite,
+    LightCode,
 }
 
 fn read_rqrr(grey: &[u8], w: usize, h: usize) -> Option<String> {
@@ -147,6 +169,7 @@ fn round_trip(
     quiet_zone: u32,
     (dark, light): (Rgba, Rgba),
     format: Format,
+    setting: Setting,
 ) -> Result<(), TestCaseError> {
     let mut o = EncodeOptions::default();
     o.ec_level = ec;
@@ -154,7 +177,10 @@ fn round_trip(
     let style = style_for(&code, module_px, quiet_zone, (dark, light));
     let img = write_and_read_back(&code, &style, format);
     let (w, h) = (img.width(), img.height());
-    let g = grey(&img);
+    let g = match setting {
+        Setting::OnWhite => grey(&img),
+        Setting::LightCode => grey_over(&img, 0).iter().map(|v| 255 - v).collect(),
+    };
     let by_rqrr = read_rqrr(&g, w as usize, h as usize);
     let by_rxing = read_rxing(g, w, h);
     let what = format!("v{} module_px {}", code.version(), style.module_px);
@@ -197,13 +223,16 @@ proptest! {
         jpeg_quality in 75u8..=100,
     ) {
         for format in [Format::Png, Format::Jpeg(jpeg_quality), Format::Svg] {
-            round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+            round_trip(&text, ec, module_px, quiet_zone, colours, format, Setting::OnWhite)?;
         }
     }
 
     // Any colour pair the library draws and check() passes reads back with
     // both decoders, in every format: check() is what tells a user a code
-    // scans, so it must not pass a code one of the readers cannot read.
+    // scans, so it must not pass a code one of the readers cannot read. A
+    // code that passes only as a light code (bright on clear) is read where
+    // it is meant to be seen, over black and inverted, and not as JPEG,
+    // which lays it over white.
     #[test]
     fn every_colour_pair_that_passes_check_reads_back(
         text in texts(),
@@ -219,8 +248,45 @@ proptest! {
         let style = style_for(&code, module_px, quiet_zone, colours);
         let drawn = Renderer::cpu().render(&code, &style).unwrap();
         if animateqr::check(&drawn, &text).passed {
-            for format in [Format::Png, Format::Jpeg(jpeg_quality), Format::Svg] {
-                round_trip(&text, ec, module_px, quiet_zone, colours, format)?;
+            let on_white = animateqr::Image::from_rgba(
+                drawn.width(),
+                drawn.height(),
+                grey(&image::RgbaImage::from_raw(drawn.width(), drawn.height(), drawn.pixels().to_vec()).unwrap())
+                    .iter()
+                    .flat_map(|&v| [v, v, v, 255])
+                    .collect(),
+            )
+            .unwrap();
+            let (setting, formats) = if animateqr::check(&on_white, &text).passed {
+                (Setting::OnWhite, vec![Format::Png, Format::Jpeg(jpeg_quality), Format::Svg])
+            } else {
+                (Setting::LightCode, vec![Format::Png, Format::Svg])
+            };
+            for format in formats {
+                round_trip(&text, ec, module_px, quiet_zone, colours, format, setting)?;
+            }
+        }
+    }
+
+    // Any bright colour on a fully transparent background that check()
+    // passes reads back with both decoders where it is meant to be seen, over
+    // black and inverted, as PNG and SVG.
+    #[test]
+    fn every_light_code_that_passes_check_reads_back(
+        text in texts(),
+        ec in levels(),
+        module_px in 4u32..=32,
+        quiet_zone in 4u32..=16,
+        colours in light_code_colours(),
+    ) {
+        let mut o = EncodeOptions::default();
+        o.ec_level = ec;
+        let code = Code::encode(&text, &o).unwrap();
+        let style = style_for(&code, module_px, quiet_zone, colours);
+        let drawn = Renderer::cpu().render(&code, &style).unwrap();
+        if animateqr::check(&drawn, &text).passed {
+            for format in [Format::Png, Format::Svg] {
+                round_trip(&text, ec, module_px, quiet_zone, colours, format, Setting::LightCode)?;
             }
         }
     }

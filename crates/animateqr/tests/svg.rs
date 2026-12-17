@@ -59,3 +59,57 @@ fn art_svg_dots_follow_the_dot_rule() {
     let whole = svg_art(&hello(), &Style::default(), pic, &a).unwrap();
     assert!(whole.contains("h0.5v0.5h-0.5z") && !whole.contains(smooth));
 }
+
+/// The largest difference of any channel between `a` and `b`; the colour of
+/// a pixel that is fully transparent in both doesn't count.
+fn max_difference(a: &Image, b: &Image) -> u8 {
+    assert_eq!((a.width(), a.height()), (b.width(), b.height()));
+    let mut most = 0;
+    for y in 0..a.height() {
+        for x in 0..a.width() {
+            let (p, q) = (a.pixel(x, y), b.pixel(x, y));
+            let channels = if p[3] == 0 && q[3] == 0 { 3..4 } else { 0..4 };
+            for c in channels {
+                most = most.max(p[c].abs_diff(q[c]));
+            }
+        }
+    }
+    most
+}
+
+// With see-through colours the raster still draws what the SVG draws: the QR
+// colours laid over the picture, which shows through a clear colour. Dot edges
+// between pixels may differ by what resvg's smoothing differs for opaque
+// colours; a hole in the raster would differ by up to 255.
+#[test]
+fn art_svg_matches_raster_with_see_through_colours() {
+    let pic = &common::pictures::fixture_pictures()[1].1;
+    let compare = |s: &Style, a: &ArtOptions| {
+        let raster = Renderer::cpu().render_art(&hello(), s, pic, a).unwrap();
+        max_difference(
+            &raster,
+            &common::rasterize_svg(&svg_art(&hello(), s, pic, a).unwrap()),
+        )
+    };
+    let colours: [(Rgba, Rgba); 4] = [
+        ([0, 0, 0, 255], [255, 255, 255, 0]),      // dark on clear
+        ([255, 255, 255, 255], [0, 0, 0, 0]),      // a light code: white on clear
+        ([20, 30, 90, 128], [255, 255, 255, 255]), // half see-through dark
+        ([20, 30, 90, 128], [255, 255, 255, 0]),   // half see-through dark on clear
+    ];
+    // whole-pixel dot edges, then the studio's 0.4 with smoothed ones
+    for ratio in [0.5, 0.4] {
+        let mut a = ArtOptions::default();
+        a.dot_ratio = ratio;
+        let smoothing = compare(&Style::default(), &a);
+        for (dark, light) in colours {
+            let mut s = Style::default();
+            (s.dark, s.light) = (dark, light);
+            let most = compare(&s, &a);
+            assert!(
+                most <= smoothing + 1,
+                "{dark:?} on {light:?} at {ratio}: differs by {most}, opaque by {smoothing}"
+            );
+        }
+    }
+}

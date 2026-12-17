@@ -2,6 +2,12 @@ use crate::image::{Rgba, luma};
 use crate::{Error, Result};
 
 /// How a code is drawn: colours, module size in pixels, white margin.
+///
+/// The light colour may be see-through. With a fully transparent light colour
+/// and a bright dark one (white, say), the code is a light code for dark
+/// backgrounds: the modules that are dark in the QR standard are drawn
+/// bright and everything else shows the backdrop. iPhones read light codes;
+/// many ZXing-based Android scanner apps don't.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct Style {
@@ -45,7 +51,15 @@ impl Style {
         }
         // compare the colours as they look over white, so a see-through
         // dark colour is refused while a transparent background is fine
-        if luma(over_white(self.light)).saturating_sub(luma(over_white(self.dark))) < MIN_CONTRAST {
+        let gap = |over: u8, bright: Rgba, dim: Rgba| {
+            luma(over_grey(bright, over)).saturating_sub(luma(over_grey(dim, over)))
+        };
+        // a transparent light colour can also carry a light code for dark
+        // backgrounds: then the dark colour is the brighter one over black.
+        // Only a fully transparent one, so near-opaque swapped colours (a
+        // plain light-on-dark code, which many readers miss) stay refused.
+        let light_code = self.light[3] == 0 && gap(0, self.dark, self.light) >= MIN_CONTRAST;
+        if gap(255, self.light, self.dark) < MIN_CONTRAST && !light_code {
             return Err(Error::InvalidOption(
                 "light colour must be at least 20% brighter than dark colour",
             ));
@@ -59,9 +73,10 @@ impl Style {
     }
 }
 
-fn over_white(c: Rgba) -> Rgba {
+/// `c` laid over the opaque grey `g`.
+fn over_grey(c: Rgba, g: u8) -> Rgba {
     let a = c[3] as u32;
-    let f = |v: u8| ((v as u32 * a + 255 * (255 - a) + 127) / 255) as u8;
+    let f = |v: u8| ((v as u32 * a + g as u32 * (255 - a) + 127) / 255) as u8;
     [f(c[0]), f(c[1]), f(c[2]), 255]
 }
 

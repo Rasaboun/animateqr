@@ -251,6 +251,16 @@ the zxing-js browser library) miss them when reading a saved image. `ScanReport:
 tells you when this or the 20% rule is why a check failed. For the widest support, use a
 darker dark colour.
 
+A fully transparent light colour also allows a light code for dark backgrounds, like white
+modules printed straight onto a photo: for example `--dark ffffff --light 00000000` in the CLI.
+`check()` reads it over black, so its pass means the code reads on a dark background, not on
+white. iPhones and Google's ML Kit barcode reader read plain light codes; many ZXing-based
+Android scanner apps don't, so prefer a dark code on a light background when every phone must
+read it. Light *art* codes, whose bright modules are small dots, read reliably only on iPhones
+in our tests. In an art code the clear modules show the picture, so the picture does half the
+work: dark enough under a white code, light enough under a dark one. `--brightness` is the
+usual fix.
+
 That is strong evidence a code scans, but it is not a promise about every phone camera, print
 size or lighting. Smaller dots than the default (`dot_ratio` below 0.55) look more like the
 picture and scan less reliably, so check them. See `docs/tuning.md`.
