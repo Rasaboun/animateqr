@@ -11,7 +11,7 @@ let package = Package(
     platforms: [.iOS(.v15), .macOS(.v12)],
     products: [.library(name: "Animateqr", targets: ["Animateqr"])],
     targets: [
-        .binaryTarget(name: "animateqrFFI", path: "bindings/apple/animateqrFFI.xcframework"),
+        .binaryTarget(name: "animateqrFFI", url: "https://github.com/Rasaboun/animateqr/releases/download/v0.3.0/animateqrFFI.xcframework.zip", checksum: "fc0bc261f9b81f567a94bd9fd162f45a932d1565780dbd1c6d01bcf9ff909926"),
         .target(
             name: "Animateqr", dependencies: ["animateqrFFI"], path: "bindings/apple/Sources/Animateqr",
             resources: [.process("PrivacyInfo.xcprivacy")]),
