@@ -64,6 +64,28 @@ fn jpeg70(img: &RgbaImage) -> RgbaImage {
 /// Which (decoder, variant) pairs fail to read `text`: the original image
 /// and three degraded copies (half size, JPEG quality 70, slight blur).
 pub fn scan_failures(image: &animateqr::Image, text: &str) -> Vec<String> {
+    failures(image, text, ("rqrr", decode_rqrr))
+}
+
+/// The same for a code with round finder patterns. rqrr alone cannot find them,
+/// so it reads through `check()`, which squares their corners; rxing reads the
+/// image as it is.
+pub fn round_scan_failures(image: &animateqr::Image, text: &str) -> Vec<String> {
+    failures(
+        image,
+        text,
+        ("check()", |img| {
+            let (w, h) = img.dimensions();
+            let copy = animateqr::Image::from_rgba(w, h, img.as_raw().clone()).unwrap();
+            // no text matches this, so the decoded one is reported
+            animateqr::check(&copy, "").decoded_text
+        }),
+    )
+}
+
+type Decoder = (&'static str, fn(&RgbaImage) -> Option<String>);
+
+fn failures(image: &animateqr::Image, text: &str, first: Decoder) -> Vec<String> {
     let original = to_rgba(image);
     let variants = [
         ("original", original.clone()),
@@ -81,7 +103,8 @@ pub fn scan_failures(image: &animateqr::Image, text: &str) -> Vec<String> {
     ];
     let mut failures = Vec::new();
     for (name, img) in &variants {
-        for (decoder, decoded) in [("rqrr", decode_rqrr(img)), ("rxing", decode_rxing(img))] {
+        for (decoder, decode) in [first, ("rxing", decode_rxing)] {
+            let decoded = decode(img);
             if decoded.as_deref() != Some(text) {
                 failures.push(format!(
                     "{decoder} failed on {name} ({}x{})",

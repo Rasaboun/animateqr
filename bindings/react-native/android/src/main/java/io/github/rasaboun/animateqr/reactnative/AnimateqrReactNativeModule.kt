@@ -14,6 +14,7 @@ import io.github.rasaboun.animateqr.EcLevel
 import io.github.rasaboun.animateqr.Fit
 import io.github.rasaboun.animateqr.Format
 import io.github.rasaboun.animateqr.Limits
+import io.github.rasaboun.animateqr.ModuleShape
 import io.github.rasaboun.animateqr.Options
 import java.io.File
 import java.util.UUID
@@ -176,6 +177,7 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
         maxTotalPixels = l.whole("maxTotalPixels", "limits.maxTotalPixels", 9007199254740991.0)?.toULong(),
       )
     }
+    val shapes = mapOf("square" to ModuleShape.SQUARE, "round" to ModuleShape.ROUND)
     return Options(
       ecLevel = m.choice("ecLevel", "ecLevel", mapOf("L" to EcLevel.L, "M" to EcLevel.M, "Q" to EcLevel.Q, "H" to EcLevel.H)),
       version = m.whole("version", "version", 255.0)?.toUByte(),
@@ -186,6 +188,8 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
       art = art,
       limits = limits,
       repeat = m.whole("repeat", "repeat", 65535.0)?.toUShort(),
+      moduleShape = m.choice("moduleShape", "moduleShape", shapes),
+      finderShape = m.choice("finderShape", "finderShape", shapes),
     )
   }
 

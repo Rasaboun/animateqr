@@ -193,25 +193,36 @@ fn rejects_bad_art_options() {
     }
 }
 
-/// Runs each case on its own thread (the scan harness is slow) and reports
-/// every failure at once.
 /// A labelled case: how to draw it, and the text it must read as.
 type ScanCase<'a> = (String, Box<dyn Fn() -> Image + Send + Sync + 'a>, &'a str);
 
-fn assert_all_scan(cases: Vec<ScanCase<'_>>) {
+/// The harness for the codes' finder patterns.
+type Scan = fn(&Image, &str) -> Vec<String>;
+
+/// Scans the cases on a few threads (the harness is slow) and reports every
+/// failure at once. One batch runs at a time across all tests: rxing uses rayon,
+/// whose waiting workers start other scans on top of their own stack, and a
+/// hundred scans at once can overflow it.
+fn assert_all_scan(cases: Vec<ScanCase<'_>>, scan: Scan) {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let failures: Vec<String> = std::thread::scope(|s| {
         let running: Vec<_> = cases
-            .iter()
-            .map(|(name, render, text)| {
+            .chunks(cases.len().div_ceil(threads))
+            .map(|chunk| {
                 s.spawn(move || {
-                    let f = common::scan_failures(&render(), text);
-                    (!f.is_empty()).then(|| format!("{name}: {f:?}"))
+                    let run = |(name, render, text): &ScanCase<'_>| {
+                        let f = scan(&render(), text);
+                        (!f.is_empty()).then(|| format!("{name}: {f:?}"))
+                    };
+                    chunk.iter().filter_map(run).collect::<Vec<_>>()
                 })
             })
             .collect();
         running
             .into_iter()
-            .filter_map(|h| h.join().unwrap())
+            .flat_map(|h| h.join().unwrap())
             .collect()
     });
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -243,7 +254,7 @@ fn art_codes_scan() {
             }
         }
     }
-    assert_all_scan(cases);
+    assert_all_scan(cases, common::scan_failures);
 }
 
 #[test]
@@ -266,6 +277,28 @@ fn art_outputs_are_stable() {
 // harness with default options (see docs/tuning.md).
 #[test]
 fn art_codes_scan_at_every_module_size() {
+    scan_at_every_module_size(|_, _| {}, common::scan_failures);
+}
+
+// So must round dots, with round finder patterns, at the ratios the docs give
+// for them: 0.62 in colour, as much QR colour as a default square dot, and 0.7
+// in mono.
+#[test]
+fn round_shapes_scan_at_every_module_size() {
+    scan_at_every_module_size(
+        |s, a| {
+            (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
+            a.dot_ratio = match a.color {
+                ColorMode::Mono => 0.7,
+                _ => 0.62,
+            };
+        },
+        common::round_scan_failures,
+    );
+}
+
+/// `set` changes the default options once their colour mode is chosen.
+fn scan_at_every_module_size(set: fn(&mut Style, &mut ArtOptions), scan: Scan) {
     let pictures = common::pictures::fixture_pictures();
     let mut cases = Vec::new();
     for px in (8..=16).chain([20, 24, 28, 32]) {
@@ -276,6 +309,7 @@ fn art_codes_scan_at_every_module_size() {
                     s.module_px = px;
                     let mut a = ArtOptions::default();
                     a.color = color;
+                    set(&mut s, &mut a);
                     Renderer::cpu().render_art(&hello(), &s, pic, &a).unwrap()
                 };
                 let label = format!("module_px {px} {name} {color:?}");
@@ -287,7 +321,7 @@ fn art_codes_scan_at_every_module_size() {
             }
         }
     }
-    assert_all_scan(cases);
+    assert_all_scan(cases, scan);
 }
 
 // Below 8 px per module, art codes do not survive the scan degradations at

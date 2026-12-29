@@ -6,7 +6,8 @@
 //! set by hand from what the field means.
 use animateqr::{
     ArtOptions as CoreArt, Code, ColorMode as CoreColor, EcLevel as CoreEc, EncodeOptions,
-    Fit as CoreFit, GifOptions, Image, Limits as CoreLimits, Picture, Renderer, Style,
+    Fit as CoreFit, GifOptions, Image, Limits as CoreLimits, ModuleShape as CoreShape, Picture,
+    Renderer, Style,
 };
 use animateqr_ffi::*;
 
@@ -256,6 +257,20 @@ fn cases() -> Vec<Case> {
             Some("art"),
             |o| art(o).dot_ratio = Some(0.25),
             |e| e.art.dot_ratio = 0.25,
+        ),
+        c(
+            "art_finder_shape",
+            ArtPng,
+            Some("art"),
+            |o| o.finder_shape = Some(ModuleShape::Round),
+            |e| e.style.finder_shape = CoreShape::Round,
+        ),
+        c(
+            "art_module_shape",
+            ArtPng,
+            Some("art"),
+            |o| o.module_shape = Some(ModuleShape::Round),
+            |e| e.style.module_shape = CoreShape::Round,
         ),
         c(
             "art_jpeg",

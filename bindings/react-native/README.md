@@ -87,7 +87,7 @@ GIF is drawn.
 - **Files out:** new files named `animateqr-<uuid>.png|jpg|gif` in the app's cache directory,
   which the system may clear. Move the ones you keep.
 - **Options:** the same as the `animateqr` npm package (`ecLevel`, `version`, `modulePx`,
-  `quietZone`, `dark`, `light`, `art`, `limits`, `repeat`), with colours as `[r, g, b, a]`. Each
+  `quietZone`, `dark`, `light`, `moduleShape`, `finderShape`, `art`, `limits`, `repeat`), with colours as `[r, g, b, a]`. Each
   one left out uses the library default. See the
   [library README](https://github.com/Rasaboun/animateqr#readme) for what they do, and
   [Dot size](https://github.com/Rasaboun/animateqr#dot-size) for `art.dotRatio`.

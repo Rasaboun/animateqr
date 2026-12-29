@@ -159,3 +159,55 @@ of 150 frames in 8.47 MB. In a separate browser download test the same option
 reduced 14.71 MB to 8.31 MB, keeping 54 of 100 frames. Both kept the duration
 and dimensions. Motion is less smooth. Apple Vision on macOS read all 57 and
 54 retained frames respectively.
+
+## 2026-12-29: round dots need a larger `dot_ratio`
+
+- Why: `Style::module_shape` can draw round dots. At the same `dot_ratio` a circle covers π/4 of
+  the square, so the ratios measured for square dots don't carry over.
+- Measured: art codes with round dots that fail any check, out of 10 per cell (5 fixtures ×
+  short/long text, `art_codes_scan` degradations), by `module_px`:
+
+  | dot_ratio, round | 8 | 9 | 10 | 11 | 12–32 |
+  |---|---|---|---|---|---|
+  | colour 0.55, 0.57 | 0 | 3 | 5 | 4 | 0 |
+  | colour 0.58 | 0 | 1 | 5 | 4 | 0 |
+  | colour 0.59 | 0 | 0 | 5 | 0 | 0 |
+  | colour 0.6 to 1.0 | 0 | 0 | 0 | 0 | 0 |
+  | mono 0.55 to 0.66 | 0 | 3 | 0 | 0 | 0 |
+  | mono 0.67 to 1.0 | 0 | 0 | 0 | 0 | 0 |
+
+  Every failure was on the half-size copy. The mono one is the 5 px dot of a 9 px module,
+  which loses its four corners; from 0.67 up that dot is 7 px.
+- Result: `dot_ratio` stays the dot's width for both shapes and keeps its 0.55 default. The docs
+  give 0.62 for round dots in colour, the ratio that covers as much as a square dot at 0.55
+  (0.55 × 2/√π), and 0.7 in mono. Both are tested at every module size.
+- The studio starts round dots at 0.62 in animations and 0.45 in still pictures, which cover as
+  much as its square dots at 0.55 and 0.4.
+
+## 2026-12-29: how round the modules and finder patterns can be
+
+- Measured: codes that fail any check of the scan harness (rqrr and rxing; original, half size,
+  JPEG 70, blur). The finder rows are plain codes and colour and mono art codes, versions 1 to 40,
+  4 to 16 px, 202 codes per row unless noted.
+
+  | Finder pattern | Fail |
+  |---|---|
+  | circles 7, 5 and 3 modules across | all: rqrr reads none (12 module sizes, plain and art) |
+  | frame corners of 0.5 module (106 codes) | 30, every version 1 code among them |
+  | square frame, hole corners 0 or 1, round centre | 0 |
+  | square frame, hole corners 1.5, round centre | 3 |
+  | square frame, hole corners 2, round centre | 4 |
+  | square frame, round hole (2.5), round centre | 101, nearly all rxing |
+
+  Drawing the plain codes with round modules as well gave the same 0 for hole corners 0 and 1.
+- Round modules as wide as the module: 0 of 72 plain codes fail at 4 to 32 px. In art codes with
+  round timing, alignment and format modules, 4 of 10 fail at 8 px in colour and in mono.
+- The same sweep with the frame's corners at radius 2, the hole's at 1 and a round centre: rxing
+  failed none of 144 codes; rqrr failed all of them. At 2.75, 3 and 3.5 (circles) rxing failed 1 or 2.
+- Result: a round finder pattern is a frame with corners of 2 modules, a hole with corners of 1 and a
+  round centre. `check()` squares the frame's corners on a copy before rqrr reads it (see
+  [`design.md`](design.md)). Art codes keep square timing and alignment patterns.
+- Apple Vision on macOS read that style at full and half size, blurred and tilted. A phone
+  read four codes with round modules and round finder patterns from a screen: plain, navy on cream,
+  and picture codes in colour (0.62) and mono (0.7), all version 2 at 16 px. Print and other phones
+  were not tested.

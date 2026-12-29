@@ -5,8 +5,8 @@
 //! filled in by hand (hex colours decoded by hand in the comments), never by
 //! parsing the strings the CLI receives.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, Limits, Picture,
-    Renderer, Style, gif_from_gif, jpeg, png, svg, svg_art,
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, Limits, ModuleShape,
+    Picture, Renderer, Style, gif_from_gif, jpeg, png, svg, svg_art,
 };
 use assert_cmd::Command;
 use std::collections::HashMap;
@@ -227,6 +227,30 @@ fn cases() -> Vec<Case> {
             &["--dot-ratio", "0.25"],
             Some("art_png"),
             |e| e.art.dot_ratio = 0.25,
+        ),
+        case(
+            "module_shape",
+            Basic,
+            "png",
+            &["--module-shape", "round"],
+            Some("basic_png"),
+            |e| e.style.module_shape = ModuleShape::Round,
+        ),
+        case(
+            "finder_shape",
+            Basic,
+            "png",
+            &["--finder-shape", "round"],
+            Some("basic_png"),
+            |e| e.style.finder_shape = ModuleShape::Round,
+        ),
+        case(
+            "art_module_shape",
+            Art,
+            "png",
+            &["--module-shape", "round"],
+            Some("art_png"),
+            |e| e.style.module_shape = ModuleShape::Round,
         ),
         case(
             "art_jpg",

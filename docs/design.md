@@ -120,7 +120,13 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
      thousandth of a pixel of a half counts as the half). Its size has the parity of the module
      (2, 4, 6 or 8 px in an 8 px module; 3, 5, 7 or 9 px in a 9 px one) and its offset is
      `(module_px − side) / 2`.
-   - SVG draws the same dot squares as vectors over the embedded picture, at the same width;
+   - With `Style::module_shape` `Round`, a dot is a centred circle whose diameter is the width the
+     square dot would have, in both colour modes. In mono it is the pixels whose centres are inside
+     the circle. The SVG draws it as two half-circle arcs. It covers π/4 of the square dot, so it
+     needs a larger `dot_ratio` to scan as well: 0.62 covers what a square dot does at 0.55. The
+     default ratio does not change with the shape, so that `dot_ratio` always means the same width
+     (see [`tuning.md`](tuning.md)).
+   - SVG draws the same square dots as vectors over the embedded picture, at the same width;
      when the colour dot's edges fall between pixels, its paths use
      `shape-rendering="geometricPrecision"` so viewers smooth them like the raster's mixed pixels.
    - `dot_ratio` is 0.2 to 1.0, default 0.55. Colour dots pass the scan tests at every module
@@ -138,6 +144,31 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 - The SVG lays the picture over a background rectangle in the light colour. With a light
   colour that is partly see-through (neither clear nor opaque), transparent and padded picture
   areas show that colour twice in the SVG and once in the raster.
+
+## Shapes
+
+`Style::module_shape` and `Style::finder_shape` are `Square` (default) or `Round`.
+
+- **Modules:** every dark module of a plain code outside its finder patterns is a circle as wide as
+  the module. In an art code the option shapes the dots; timing, alignment and format modules stay
+  square, because round ones fail the scan tests at 8 px.
+- **Finder patterns:** a 7-module frame with corners of radius 2 modules, a 5-module hole with corners
+  of radius 1, and a 3-module disc. It is drawn as one shape, not module by module, because the round
+  frame crosses modules that are light in the grid. Full circles made rxing miss a few codes.
+- **Checking round finder patterns:** `rqrr`, which `check()` uses, locates a code by the frame's
+  corners: rounding them by half a module already breaks version 1 codes. So when the normal reads
+  fail, `check()` looks for upright finder patterns by the 1:1:3:1:1 rhythm of their middle row and
+  column, and compares every module of the 7 × 7 pattern off its diagonals. Where three of
+  one size sit as a code's corners do, it reads a copy with their frames drawn square. Others, such as
+  those of a QR code in the picture, stay as they are. The contrast rules still use the original pixels.
+- **Edges:** a pixel's weight is the share of it the shape covers × 255, rounded, and mixes the dark
+  colour over the light one. In an art code, a round finder pattern lies on light squares laid over
+  the picture; in mono its pixels are whole, by their centres. With a see-through dark colour, round
+  shapes are therefore laid over the light colour, as in the SVG, where a square module of a plain
+  raster code replaces it.
+- **Same bytes everywhere:** the share is summed over 128 thin rows of the pixel, each as long as the
+  shape's chord at its middle. That needs only `sqrt` and basic arithmetic, which IEEE 754 rounds the
+  same way on every platform; `sin` and `acos` it does not.
 
 ## Picture preparation
 

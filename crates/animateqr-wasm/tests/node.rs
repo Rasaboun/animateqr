@@ -146,6 +146,14 @@ async fn wasm_outputs() -> Vec<(&'static str, Vec<u8>)> {
         ("quiet_zone_9", png(opts(r#"{"quietZone":9}"#)).await),
         ("dark", png(opts(r#"{"dark":[32,48,64,255]}"#)).await),
         ("light", png(opts(r#"{"light":[255,255,255,0]}"#)).await),
+        (
+            "module_shape",
+            png(opts(r#"{"moduleShape":"round"}"#)).await,
+        ),
+        (
+            "finder_shape",
+            png(opts(r#"{"finderShape":"round"}"#)).await,
+        ),
         ("art_png", png(art_opts(r#"{"art":{}}"#)).await),
         (
             "art_fit_cover",
@@ -166,6 +174,10 @@ async fn wasm_outputs() -> Vec<(&'static str, Vec<u8>)> {
         (
             "art_dot_ratio",
             png(art_opts(r#"{"art":{"dotRatio":0.25}}"#)).await,
+        ),
+        (
+            "art_module_shape",
+            png(art_opts(r#"{"moduleShape":"round","art":{}}"#)).await,
         ),
         ("art_jpeg", jpeg(art_opts(r#"{"art":{}}"#), Some(75)).await),
         ("art_svg", svg(art_opts(r#"{"art":{}}"#)).await),
@@ -210,7 +222,7 @@ async fn same_bytes_as_native_for_every_case() {
     );
 }
 
-// Every JS option name (ecLevel, version, modulePx, quietZone, dark, light, art.picture, art.fit, art.contrast, art.brightness, art.color, art.dotRatio, repeat, jpegQuality) changes the output, so a misspelt or ignored name is caught.
+// Every JS option name (ecLevel, version, modulePx, quietZone, dark, light, art.picture, art.fit, art.contrast, art.brightness, art.color, art.dotRatio, moduleShape, finderShape, repeat, jpegQuality) changes the output, so a misspelt or ignored name is caught.
 #[wasm_bindgen_test]
 async fn every_js_option_changes_the_output() {
     let out: std::collections::HashMap<_, _> = wasm_outputs().await.into_iter().collect();
@@ -224,12 +236,15 @@ async fn every_js_option_changes_the_output() {
         ("quiet_zone_9", "png_default"),
         ("dark", "png_default"),
         ("light", "png_default"),
+        ("module_shape", "png_default"),
+        ("finder_shape", "png_default"),
         ("art_png", "png_default"),
         ("art_fit_cover", "art_png"),
         ("art_contrast", "art_png"),
         ("art_brightness", "art_png"),
         ("art_color_mono", "art_png"),
         ("art_dot_ratio", "art_png"),
+        ("art_module_shape", "art_png"),
         ("gif_builder_repeat", "gif_builder"),
         ("gif_from_gif_mono", "gif_from_gif"),
     ];

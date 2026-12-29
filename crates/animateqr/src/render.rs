@@ -1,4 +1,5 @@
 use crate::image::{Image, Rgba};
+use crate::shape::Rounded;
 use crate::style::{ArtOptions, ColorMode};
 use crate::transform::{adjust, fit_into, mix, to_mono};
 use crate::{Code, ModuleRole, Picture, Result, Style};
@@ -20,9 +21,19 @@ impl Renderer {
         style.validate()?;
         let side = style.side_px(code.size());
         let mut img = Image::new(side, side, style.light);
+        let rounded = Rounded::new(style, None);
+        let (px, qz) = (style.module_px, style.quiet_zone);
         for y in 0..code.size() {
             for x in 0..code.size() {
-                if code.is_dark(x, y) {
+                if rounded.row(code, x, y, 0).is_some() {
+                    let (x0, y0) = ((x as u32 + qz) * px, (y as u32 + qz) * px);
+                    for sy in 0..px {
+                        let row = rounded.row(code, x, y, sy as usize).unwrap_or_default();
+                        for (sx, &w) in (0..).zip(row) {
+                            img.set_pixel(x0 + sx, y0 + sy, mix(style.light, style.dark, w));
+                        }
+                    }
+                } else if code.is_dark(x, y) {
                     paint_module(&mut img, style, x, y, style.dark);
                 }
             }
@@ -69,8 +80,9 @@ pub(crate) fn compose_into(
     out: &mut Image,
 ) {
     let px = style.module_px as usize;
-    let weights = art.dot_weights(style.module_px);
-    // the dot's rows and columns: outside lo..hi every weight is 0 (the dot is a centred square)
+    let weights = art.dot_weights(style);
+    let rounded = Rounded::new(style, Some(art));
+    // the dot's rows and columns: outside lo..hi every weight is 0 (the dot is centred)
     let lo = ((px as f64 - art.dot_width(style.module_px)) / 2.0).floor() as usize;
     let hi = px - lo;
     let (qz, lw, ow) = (
@@ -86,7 +98,8 @@ pub(crate) fn compose_into(
                 style.light
             };
             let function = code.role(x, y) == ModuleRole::Function;
-            if function && qr[3] == 255 {
+            let round = function && rounded.row(code, x, y, 0).is_some();
+            if function && !round && qr[3] == 255 {
                 paint_module(out, style, x, y, qr);
                 continue;
             }
@@ -95,6 +108,14 @@ pub(crate) fn compose_into(
                 let o = (((y + qz) * px + sy) * ow + (x + qz) * px) * 4;
                 let l = ((y * px + sy) * lw + x * px) * 4;
                 let (row, pic) = (&mut dst[o..o + px * 4], &src[l..l + px * 4]);
+                if let Some(dark) = rounded.row(code, x, y, sy).filter(|_| round) {
+                    // a light square with the dark shape on it, as in the plain code
+                    let pixels = row.as_chunks_mut::<4>().0.iter_mut();
+                    for ((d, p), &w) in pixels.zip(pic.as_chunks().0).zip(dark) {
+                        *d = mix(mix(*p, style.light, 255), style.dark, w);
+                    }
+                    continue;
+                }
                 if function {
                     // a see-through function module: the picture shows through it
                     for (d, p) in row.as_chunks_mut::<4>().0.iter_mut().zip(pic.as_chunks().0) {
@@ -154,7 +175,7 @@ pub(crate) fn prepare_picture(
     layer
 }
 
-/// Fills module (`x`, `y`) with `color`. Module shapes plug in here later.
+/// Fills module (`x`, `y`) with `color`.
 pub(crate) fn paint_module(img: &mut Image, style: &Style, x: usize, y: usize, color: Rgba) {
     let px = style.module_px;
     let (x0, y0) = (

@@ -48,6 +48,13 @@ pub enum ColorMode {
     Mono,
 }
 
+/// Shape of a code's modules or finder patterns.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum ModuleShape {
+    Square,
+    Round,
+}
+
 /// Output format of [`generate`].
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
 pub enum Format {
@@ -123,6 +130,14 @@ pub struct Options {
     /// How many times a GIF repeats; left out, it loops forever.
     #[uniffi(default = None)]
     pub repeat: Option<u16>,
+    /// Shape of the modules, or of an art code's dots; square by default. A
+    /// round dot covers less than a square one of the same width, so give it a
+    /// larger `dot_ratio`: 0.62 covers what a square dot does at 0.55.
+    #[uniffi(default = None)]
+    pub module_shape: Option<ModuleShape>,
+    /// Shape of the three finder patterns in the corners; square by default.
+    #[uniffi(default = None)]
+    pub finder_shape: Option<ModuleShape>,
 }
 
 /// The result of [`check`].
@@ -216,6 +231,12 @@ fn parse(text: &str, o: Options) -> Result<Parsed> {
     let rgba = |c: Color| [c.r, c.g, c.b, c.a];
     style.dark = o.dark.map_or(style.dark, rgba);
     style.light = o.light.map_or(style.light, rgba);
+    let shape = |s: ModuleShape| match s {
+        ModuleShape::Square => animateqr::ModuleShape::Square,
+        ModuleShape::Round => animateqr::ModuleShape::Round,
+    };
+    style.module_shape = o.module_shape.map_or(style.module_shape, shape);
+    style.finder_shape = o.finder_shape.map_or(style.finder_shape, shape);
     let oa = o.art.unwrap_or_default();
     let mut art = animateqr::ArtOptions::default();
     if let Some(fit) = oa.fit {

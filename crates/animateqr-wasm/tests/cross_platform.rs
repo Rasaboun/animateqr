@@ -5,8 +5,8 @@
 //! and compares them with the same file. The file only pins the values: the
 //! proof is that both platforms match it. Case names must match node.rs.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EncodeOptions, Fit, GifOptions, Image, Limits, Picture, Renderer,
-    Style, gif_from_gif, jpeg, png, svg, svg_art,
+    ArtOptions, Code, ColorMode, EncodeOptions, Fit, GifOptions, Image, Limits, ModuleShape,
+    Picture, Renderer, Style, gif_from_gif, jpeg, png, svg, svg_art,
 };
 use sha2::{Digest, Sha256};
 
@@ -73,6 +73,10 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
     let pic = Picture::decode(&picture_bytes, &Limits::default()).unwrap();
     let basic = |c: &Code, s: &Style| png(&r.render(c, s).unwrap()).unwrap();
     let art_png = |a: &ArtOptions| png(&r.render_art(&c, &s, &pic, a).unwrap()).unwrap();
+    let art_styled = |s: &Style| {
+        let img = r.render_art(&c, s, &pic, &ArtOptions::default());
+        png(&img.unwrap()).unwrap()
+    };
     let gif = |repeat: Option<u16>| {
         let mut o = GifOptions::default();
         o.repeat = repeat;
@@ -115,6 +119,14 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
         ("quiet_zone_9", basic(&c, &style(|s| s.quiet_zone = 9))),
         ("dark", basic(&c, &style(|s| s.dark = [32, 48, 64, 255]))),
         ("light", basic(&c, &style(|s| s.light = [255, 255, 255, 0]))),
+        (
+            "module_shape",
+            basic(&c, &style(|s| s.module_shape = ModuleShape::Round)),
+        ),
+        (
+            "finder_shape",
+            basic(&c, &style(|s| s.finder_shape = ModuleShape::Round)),
+        ),
         ("art_png", art_png(&ArtOptions::default())),
         ("art_fit_cover", art_png(&art(|a| a.fit = Fit::Cover))),
         ("art_contrast", art_png(&art(|a| a.contrast = 1.8))),
@@ -124,6 +136,10 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
             art_png(&art(|a| a.color = ColorMode::Mono)),
         ),
         ("art_dot_ratio", art_png(&art(|a| a.dot_ratio = 0.25))),
+        (
+            "art_module_shape",
+            art_styled(&style(|s| s.module_shape = ModuleShape::Round)),
+        ),
         (
             "art_jpeg",
             jpeg(
