@@ -15,6 +15,12 @@ export type Options = {
   quietZone?: number;
   dark?: Rgba;
   light?: Rgba;
+  /** Shape of the modules, or of an art code's dots (default 'square'). A round dot covers less
+   * than a square one of the same width, so give it a larger dotRatio: 0.62 covers what a square
+   * dot does at 0.55. */
+  moduleShape?: 'square' | 'round';
+  /** Shape of the three finder patterns in the corners (default 'square'). */
+  finderShape?: 'square' | 'round';
   art?: {
     /** The picture to blend in, as a file:// URI or an absolute path. */
     picture?: string;

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Round modules and round finder patterns: `module_shape` and `finder_shape` (`moduleShape` and
+  `finderShape` in JavaScript, React Native, Swift and Kotlin, `--module-shape round` and
+  `--finder-shape round` in the CLI, and in the studio's options). `module_shape` rounds the modules
+  of plain codes and the dots of art and video codes. Square stays the default, and codes drawn
+  without the options keep their exact bytes. A round dot covers less than a square one of the same
+  width, so give it a larger `dot_ratio`: 0.62 or more in colour, 0.7 or more in mono.
+- `check()` reads upright codes with round finder patterns, which its decoder alone cannot find.
+
 ## 0.3.0 (2026-12-17)
 
 - Fixed video imports that stalled in iPhone Safari.

@@ -29,6 +29,8 @@ const full: Options = {
   quietZone: 9,
   dark: [32, 48, 64, 255],
   light: [255, 255, 255, 0],
+  moduleShape: 'round',
+  finderShape: 'round',
   art: {
     picture: 'file:///p.png',
     fit: 'cover',
@@ -83,6 +85,7 @@ describe('option checks', () => {
     ['a number given as a string', { modulePx: '8' }, 'modulePx'],
     ['a colour without alpha', { dark: [0, 0, 0] }, 'dark'],
     ['an unknown EC level', { ecLevel: 'X' }, 'ecLevel'],
+    ['an unknown shape', { moduleShape: 'circle' }, 'moduleShape'],
     ['an unknown art key', { art: { dot: 1 } }, 'art.dot'],
     ['a picture that is not a file', { art: { picture: 'https://x/y.png' } }, 'art.picture'],
   ];

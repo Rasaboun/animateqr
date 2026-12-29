@@ -207,8 +207,8 @@ warning and exits with code 2.
 
 ## Dot size
 
-Each data module of an art code keeps a square dot of true QR colour in its middle; the rest of
-the module shows the picture. `dot_ratio` sets the dot's width as a share of the module: 0.2 to
+Each data module of an art code keeps a dot of true QR colour in its middle, square unless you
+ask for [round ones](#round-shapes); the rest of the module shows the picture. `dot_ratio` sets the dot's width as a share of the module: 0.2 to
 1.0, default 0.55. It is `dotRatio` in JavaScript, Swift and Kotlin and `--dot-ratio` in the CLI.
 
 - Smaller dots show more of the picture. Larger dots keep the code readable when it is small,
@@ -232,6 +232,33 @@ the module shows the picture. `dot_ratio` sets the dot's width as a share of the
 - The default passes the scan stress tests at every module size, in colour and mono. Below
   0.55 some sizes fail (0.5 fails at 9 and 10 px), so run `check()` on those codes. See
   `docs/tuning.md`.
+
+## Round shapes
+
+Two options draw a code `round` instead of `square` (the default), together or alone:
+
+| | JavaScript, Swift, Kotlin | CLI | What it rounds |
+|---|---|---|---|
+| `module_shape` | `moduleShape` | `--module-shape` | the modules of a plain code, the dots of an art or video code |
+| `finder_shape` | `finderShape` | `--finder-shape` | the three finder patterns in the corners |
+
+```sh
+animateqr basic "https://example.com" -o code.png --module-shape round --finder-shape round
+animateqr art "https://example.com" -o art.png --picture photo.jpg --module-shape round --dot-ratio 0.62
+```
+
+- **Art codes need a larger `dot_ratio` with round dots.** The ratio is a round dot's diameter, so
+  it covers about a fifth less than a square dot of the same width: 0.62 covers as much as a square
+  dot at 0.55. Round dots pass the scan stress tests at every module size from 0.6 in colour and
+  0.67 in mono. The default 0.55, tuned for square dots, fails them in some modules of 9 to 11 px.
+- In mono a round dot is whole pixels, so it only looks round from about 4 px across. Even at 1.0
+  the picture shows in the corners between the dots.
+- **Round finder patterns** are a frame with round corners around a round centre. Phone readers and
+  ZXing find them by their centre. One of our two reference decoders, rqrr, needs the frame's square
+  corners and can't read these codes directly, nor can apps built on it or on quirc, which it is
+  based on. `check()` squares the corners on a copy first; it does so for upright images, like the
+  ones the library writes, not for tilted photos.
+- The timing and alignment patterns of an art code stay square; round ones failed the scan tests.
 
 ## What the scan check promises
 

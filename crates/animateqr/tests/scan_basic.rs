@@ -1,5 +1,5 @@
 mod common;
-use animateqr::{Code, EcLevel, EncodeOptions, Image, Renderer, Style, check};
+use animateqr::{Code, EcLevel, EncodeOptions, Image, ModuleShape, Renderer, Rgba, Style, check};
 
 fn render(text: &str, ec: EcLevel) -> Image {
     let mut o = EncodeOptions::default();
@@ -281,4 +281,94 @@ fn check_reads_light_picture_codes() {
         .render_art(&code, &s, &picture, &animateqr::ArtOptions::default())
         .unwrap();
     assert!(check(&img, text).passed);
+}
+
+// Round modules and round finder patterns scan at every module size, together
+// and alone, from the smallest code to the largest.
+#[test]
+fn round_plain_codes_scan() {
+    use animateqr::ModuleShape::{Round, Square};
+    let sizes = (4..=12).chain([16, 24, 32]).map(|px| (1, px));
+    let versions = [2, 5, 7, 10]
+        .map(|v| (v, 8))
+        .into_iter()
+        .chain([(20, 4), (40, 4)]);
+    let cases: Vec<(u8, u32)> = sizes.chain(versions).collect();
+    std::thread::scope(|t| {
+        for shapes in [(Round, Square), (Square, Round), (Round, Round)] {
+            let cases = &cases;
+            t.spawn(move || {
+                for &(version, px) in cases {
+                    let mut e = EncodeOptions::default();
+                    e.version = Some(version);
+                    let mut s = Style::default();
+                    (s.module_shape, s.finder_shape) = shapes;
+                    s.module_px = px;
+                    let code = Code::encode("hello", &e).unwrap();
+                    let img = Renderer::cpu().render(&code, &s).unwrap();
+                    let failures = if shapes.1 == Round {
+                        common::round_scan_failures(&img, "hello")
+                    } else {
+                        common::scan_failures(&img, "hello")
+                    };
+                    assert!(
+                        failures.is_empty(),
+                        "{shapes:?} v{version} {px} px: {failures:?}"
+                    );
+                    assert!(check(&img, "hello").passed, "{shapes:?} v{version} {px} px");
+                }
+            });
+        }
+    });
+}
+
+// Round finder patterns are held to the same rules: every colour pair check()
+// accepts for a square code, it accepts for a round one, dim and light codes
+// included, and it still refuses the faint ones.
+#[test]
+fn check_judges_round_finders_like_square_ones() {
+    let pairs: [(Rgba, Rgba); 7] = [
+        ([0, 0, 0, 255], [255; 4]),
+        ([20, 33, 61, 255], [251, 246, 234, 255]),
+        ([102, 102, 102, 255], [255; 4]),
+        ([10, 10, 10, 255], [90, 90, 90, 255]), // both below mid-grey
+        ([0, 0, 0, 255], [255, 255, 255, 0]),
+        ([255; 4], [0; 4]),              // a light code
+        ([59, 130, 246, 255], [255; 4]), // under 2.5 times: refused
+    ];
+    for (i, (dark, light)) in pairs.into_iter().enumerate() {
+        let report = |shape: ModuleShape| {
+            let mut s = Style::default();
+            (s.dark, s.light) = (dark, light);
+            (s.module_shape, s.finder_shape) = (shape, shape);
+            let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+            check(&Renderer::cpu().render(&code, &s).unwrap(), "hello")
+        };
+        let (square, round) = (report(ModuleShape::Square), report(ModuleShape::Round));
+        assert_eq!(square.passed, i != 6, "{dark:?} on {light:?}");
+        assert_eq!(round, square, "{dark:?} on {light:?}");
+    }
+}
+
+// A code missing one round finder pattern, or with its data blanked, still fails.
+#[test]
+fn check_fails_damaged_codes_with_round_finders() {
+    let mut s = Style::default();
+    s.finder_shape = ModuleShape::Round;
+    let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+    let good = Renderer::cpu().render(&code, &s).unwrap();
+    assert!(check(&good, "hello").passed);
+    assert!(!check(&good, "other").passed);
+    let (px, far) = (8, (code.size() as u32 + 4 - 7) * 8);
+    for (x0, y0, w, h) in [(far, 32, 56, 56), (13 * px, 13 * px, 12 * px, 12 * px)] {
+        let mut data = good.pixels().to_vec();
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                let i = ((y * good.width() + x) * 4) as usize;
+                data[i..i + 4].fill(255);
+            }
+        }
+        let bad = Image::from_rgba(good.width(), good.height(), data).unwrap();
+        assert!(!check(&bad, "hello").passed, "blanked at ({x0},{y0})");
+    }
 }

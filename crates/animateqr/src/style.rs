@@ -1,7 +1,19 @@
 use crate::image::{Rgba, luma};
+use crate::shape::circle_weights;
 use crate::{Error, Result};
 
-/// How a code is drawn: colours, module size in pixels, white margin.
+/// Shape of a code's modules or finder patterns.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ModuleShape {
+    #[default]
+    Square,
+    /// Modules are circles as wide as the square would be, so they cover about
+    /// a fifth less. For finder patterns see [`Style::finder_shape`].
+    Round,
+}
+
+/// How a code is drawn: colours, shapes, module size in pixels, white margin.
 ///
 /// The light colour may be see-through. With a fully transparent light colour
 /// and a bright dark one (white, say), the code is a light code for dark
@@ -17,6 +29,20 @@ pub struct Style {
     pub module_px: u32,
     /// Margin in modules, 4..=16 (the QR standard asks for at least 4).
     pub quiet_zone: u32,
+    /// Shape of the modules: every one outside the finder patterns in a plain
+    /// code, and the dots of an art code, whose timing and alignment patterns
+    /// stay square.
+    ///
+    /// A round dot is [`ArtOptions::dot_ratio`] of the module across. It covers
+    /// less than a square one of the same width, so give it a larger ratio:
+    /// 0.62 covers what a square one does at 0.55. Round dots pass the scan
+    /// stress tests at every module size from 0.6 in colour and 0.7 in mono;
+    /// the default 0.55 fails them at 9 to 11 px.
+    pub module_shape: ModuleShape,
+    /// Shape of the three finder patterns in the corners. Round ones have a
+    /// round centre in a frame with round corners. Phone readers and ZXing find
+    /// them by their centre; a few decoders need the frame's square corners.
+    pub finder_shape: ModuleShape,
 }
 
 impl Default for Style {
@@ -26,6 +52,8 @@ impl Default for Style {
             light: [255, 255, 255, 255],
             module_px: 8,
             quiet_zone: 4,
+            module_shape: ModuleShape::Square,
+            finder_shape: ModuleShape::Square,
         }
     }
 }
@@ -183,7 +211,12 @@ impl ArtOptions {
     /// Weight of the QR colour in each pixel of a data module, row by row,
     /// out of 255: 255 inside the dot, 0 where the picture shows, and the
     /// share covered for pixels on the dot's edge.
-    pub(crate) fn dot_weights(&self, module_px: u32) -> Vec<u8> {
+    pub(crate) fn dot_weights(&self, style: &Style) -> Vec<u8> {
+        let module_px = style.module_px;
+        if style.module_shape == ModuleShape::Round {
+            let crisp = self.color == ColorMode::Mono;
+            return circle_weights(module_px, self.dot_width(module_px), crisp);
+        }
         let w = self.dot_width(module_px);
         let lo = (module_px as f64 - w) / 2.0;
         let cover: Vec<f64> = (0..module_px)

@@ -6,6 +6,8 @@
 mod check;
 mod code;
 mod error;
+#[cfg(feature = "scan-check")]
+mod finders;
 #[cfg(feature = "gif")]
 mod gif_frames;
 #[cfg(feature = "gif")]
@@ -16,6 +18,7 @@ mod limits;
 mod output;
 mod picture;
 mod render;
+mod shape;
 mod style;
 #[cfg(feature = "svg")]
 mod svg;
@@ -39,6 +42,6 @@ pub use output::jpeg;
 pub use output::png;
 pub use picture::Picture;
 pub use render::Renderer;
-pub use style::{ArtOptions, ColorMode, Fit, Style};
+pub use style::{ArtOptions, ColorMode, Fit, ModuleShape, Style};
 #[cfg(feature = "svg")]
 pub use svg::{svg, svg_art};

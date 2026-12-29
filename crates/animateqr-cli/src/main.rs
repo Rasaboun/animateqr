@@ -1,7 +1,8 @@
 //! `animateqr`: write basic, art and animated QR codes, then check they scan.
 use animateqr::{
     ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Error, Fit, GifFrames, GifOptions, Limits,
-    Picture, Renderer, Rgba, ScanReport, Style, check, gif_from_gif, jpeg, png, svg, svg_art,
+    ModuleShape, Picture, Renderer, Rgba, ScanReport, Style, check, gif_from_gif, jpeg, png, svg,
+    svg_art,
 };
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
@@ -74,6 +75,13 @@ struct Common {
     /// Light colour, RRGGBB or RRGGBBAA.
     #[arg(long, value_parser = parse_color)]
     light: Option<Rgba>,
+    /// Shape of the modules, or of an art code's dots: square (the default) or round. Round dots
+    /// cover less, so give them a larger --dot-ratio: 0.62 covers what a square dot does at 0.55
+    #[arg(long, value_parser = parse_shape)]
+    module_shape: Option<ModuleShape>,
+    /// Shape of the three corner patterns: square (the default) or round
+    #[arg(long, value_parser = parse_shape)]
+    finder_shape: Option<ModuleShape>,
     /// JPEG quality, 1-100.
     #[arg(long, default_value_t = 90)]
     jpeg_quality: u8,
@@ -156,6 +164,8 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
     style.light = common.light.unwrap_or(style.light);
     style.module_px = common.module_px.unwrap_or(style.module_px);
     style.quiet_zone = common.quiet_zone.unwrap_or(style.quiet_zone);
+    style.module_shape = common.module_shape.unwrap_or(style.module_shape);
+    style.finder_shape = common.finder_shape.unwrap_or(style.finder_shape);
     let mut opts = ArtOptions::default();
     opts.fit = art.fit.unwrap_or(opts.fit);
     opts.contrast = art.contrast.unwrap_or(opts.contrast);
@@ -295,6 +305,14 @@ fn parse_fit(s: &str) -> Result<Fit, String> {
         "contain" => Ok(Fit::Contain),
         "cover" => Ok(Fit::Cover),
         _ => Err("expected contain or cover".into()),
+    }
+}
+
+fn parse_shape(s: &str) -> Result<ModuleShape, String> {
+    match s {
+        "square" => Ok(ModuleShape::Square),
+        "round" => Ok(ModuleShape::Round),
+        _ => Err("expected square or round".into()),
     }
 }
 

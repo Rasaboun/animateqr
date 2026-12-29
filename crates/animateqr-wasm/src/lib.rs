@@ -2,7 +2,7 @@
 //! returns a Promise; errors reject with a message string.
 use animateqr::{
     ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, GifWriter, Limits,
-    Picture, Renderer, Style,
+    ModuleShape, Picture, Renderer, Style,
 };
 use js_sys::Uint8Array;
 use serde::Deserialize;
@@ -15,6 +15,12 @@ export type Rgba = [number, number, number, number];
 export type Options = {
   ecLevel?: "L" | "M" | "Q" | "H"; version?: number; modulePx?: number; quietZone?: number;
   dark?: Rgba; light?: Rgba;
+  /** Shape of the modules, or of an art code's dots (default "square"). A round dot covers less than
+   * a square one of the same width, so give it a larger dotRatio: 0.62 covers what a square dot
+   * does at 0.55. */
+  moduleShape?: "square" | "round";
+  /** Shape of the three finder patterns in the corners (default "square"). */
+  finderShape?: "square" | "round";
   art?: { picture?: Uint8Array; fit?: "contain" | "cover"; contrast?: number; brightness?: number;
     color?: "color" | "mono";
     /** Dot width as a share of the module, 0.2 to 1.0 (default 0.55). Centred; in colour its edge
@@ -41,6 +47,8 @@ struct Options {
     quiet_zone: Option<u32>,
     dark: Option<[u8; 4]>,
     light: Option<[u8; 4]>,
+    module_shape: Option<ShapeOption>,
+    finder_shape: Option<ShapeOption>,
     // Option so an explicit `undefined`/`null` means "defaults" too
     art: Option<Art>,
     limits: Option<LimitOptions>,
@@ -80,6 +88,13 @@ enum FitOption {
 enum ColorOption {
     Color,
     Mono,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ShapeOption {
+    Square,
+    Round,
 }
 
 #[derive(Deserialize, Default)]
@@ -155,6 +170,12 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
     style.quiet_zone = o.quiet_zone.unwrap_or(style.quiet_zone);
     style.dark = o.dark.unwrap_or(style.dark);
     style.light = o.light.unwrap_or(style.light);
+    let shape = |s: ShapeOption| match s {
+        ShapeOption::Square => ModuleShape::Square,
+        ShapeOption::Round => ModuleShape::Round,
+    };
+    style.module_shape = o.module_shape.map_or(style.module_shape, shape);
+    style.finder_shape = o.finder_shape.map_or(style.finder_shape, shape);
     let (oa, ol) = (o.art.unwrap_or_default(), o.limits.unwrap_or_default());
     let mut art = ArtOptions::default();
     if let Some(fit) = oa.fit {

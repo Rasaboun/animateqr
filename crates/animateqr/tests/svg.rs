@@ -113,3 +113,65 @@ fn art_svg_matches_raster_with_see_through_colours() {
         }
     }
 }
+
+/// How far resvg's smoothing may be from the exact share: it samples 4 rows per
+/// pixel, so the flat top of a circle can be off by an eighth of the range, 32,
+/// plus rounding.
+const SMOOTHING: u8 = 34;
+
+// Round dots and finder patterns are the raster's in the SVG too: smooth in
+// colour, whole pixels in mono. Both scan.
+#[test]
+fn art_svg_round_shapes_match_the_raster() {
+    let pic = &common::pictures::fixture_pictures()[1].1;
+    for (color, ratio) in [(ColorMode::Color, 0.62), (ColorMode::Mono, 0.7)] {
+        for px in [8, 9, 16] {
+            let mut s = Style::default();
+            s.module_px = px;
+            let mut a = ArtOptions::default();
+            (a.color, a.dot_ratio) = (color, ratio);
+            (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
+            let drawn = svg_art(&hello(), &s, pic, &a).unwrap();
+            let smooth = drawn.contains("geometricPrecision");
+            assert_eq!(smooth, color == ColorMode::Color);
+            let raster = Renderer::cpu().render_art(&hello(), &s, pic, &a).unwrap();
+            let vector = common::rasterize_svg(&drawn);
+            assert_eq!(common::round_scan_failures(&vector, "hello"), [""; 0]);
+            if smooth {
+                let most = max_difference(&raster, &vector);
+                assert!(most <= SMOOTHING, "{px} px: differs by {most}");
+                continue;
+            }
+            // Mono pixels are whole. Some centres lie within a tenth of a pixel
+            // of a circle, and which side they fall on depends on how a viewer
+            // draws arcs, so a few may differ.
+            let off = (0..raster.height())
+                .flat_map(|y| (0..raster.width()).map(move |x| (x, y)))
+                .filter(|&(x, y)| raster.pixel(x, y) != vector.pixel(x, y))
+                .count();
+            let share = off as f64 / (raster.width() * raster.height()) as f64;
+            assert!(share < 0.02, "mono at {px} px: {off} pixels differ");
+        }
+    }
+}
+
+// So are a plain code's, whichever of the two is round.
+#[test]
+fn plain_svg_round_shapes_match_the_raster() {
+    use animateqr::ModuleShape::{Round, Square};
+    for shapes in [(Round, Square), (Square, Round), (Round, Round)] {
+        for px in [4, 8, 9, 16] {
+            let mut s = Style::default();
+            (s.module_shape, s.finder_shape) = shapes;
+            s.module_px = px;
+            let vector = common::rasterize_svg(&svg(&hello(), &s).unwrap());
+            assert_eq!(common::round_scan_failures(&vector, "hello"), [""; 0]);
+            let raster = Renderer::cpu().render(&hello(), &s).unwrap();
+            let most = max_difference(&raster, &vector);
+            assert!(
+                most <= SMOOTHING,
+                "{shapes:?} at {px} px: differs by {most}"
+            );
+        }
+    }
+}

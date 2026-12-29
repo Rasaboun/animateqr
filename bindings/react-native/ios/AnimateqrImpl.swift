@@ -145,6 +145,9 @@ private func toOptions(_ d: NSDictionary) throws -> Options {
   if let v = d["quietZone"] { o.quietZone = try whole(v, "quietZone") }
   if let v = d["dark"] { o.dark = try color(v, "dark") }
   if let v = d["light"] { o.light = try color(v, "light") }
+  let shapes: [String: ModuleShape] = ["square": .square, "round": .round]
+  if let v = d["moduleShape"] { o.moduleShape = try choice(v, "moduleShape", shapes) }
+  if let v = d["finderShape"] { o.finderShape = try choice(v, "finderShape", shapes) }
   if let v = d["repeat"] { o.repeat = try whole(v, "repeat") }
   if let a = d["art"] as? NSDictionary {
     var art = ArtOptions()

@@ -1,3 +1,4 @@
+use crate::finders::squared;
 use crate::image::{Image, luma};
 use crate::style::MIN_CONTRAST;
 
@@ -98,6 +99,10 @@ const MIN_RATIO_TIMES_2: u32 = 5;
 /// pixels are less than 2.5 times as bright as its dark ones (ZXing-based
 /// readers miss those).
 ///
+/// The decoder finds a code by the square corners of its finder patterns, so an
+/// upright code with round ones ([`Style::finder_shape`](crate::Style)) is read
+/// from a copy where they are square.
+///
 /// See-through pixels are read over white. When that fails on an image with
 /// see-through pixels, it is read again as a light code for dark backgrounds:
 /// over black, with brightness flipped, so the same rules judge its bright
@@ -154,8 +159,21 @@ fn scan(grey: &[u8], w: usize, expected_text: &str) -> ScanReport {
         .iter()
         .map(|&v| if v < 128 { 0 } else { 255 })
         .collect();
-    for buf in [grey, &split] {
-        let (texts, low) = decode_all(buf, grey, w);
+    let read = [grey, &split].map(|buf| decode_all(buf, grey, w));
+    // then with the corners of round finder patterns squared; the colours of a
+    // dim code may both be below mid-grey, so also halfway between its own
+    let whole = [(0, 0), (w, grey.len() / w)].map(|(x, y)| rqrr::Point {
+        x: x as i32,
+        y: y as i32,
+    });
+    let halfway = || {
+        let (dark, light) = levels(grey, w, &[whole[0], whole[1], whole[0], whole[1]]);
+        dark.midpoint(light)
+    };
+    let again = std::iter::once_with(|| squared(grey, w, [128, halfway()]))
+        .flatten()
+        .map(|copy| decode_all(&copy, grey, w));
+    for (texts, low) in read.into_iter().chain(again) {
         low_contrast |= low;
         for text in texts {
             if text == expected_text {

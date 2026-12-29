@@ -699,3 +699,126 @@ fn mono_keeps_transparent_areas_light_with_a_dim_light_colour() {
         }
     });
 }
+
+/// Weight of the QR colour in each pixel of a dark data module with round dots,
+/// row by row, read off a black code drawn over a white picture.
+fn round_weights(px: u32, ratio: f32, color: ColorMode) -> Vec<u8> {
+    let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
+    let mut s = Style::default();
+    s.module_px = px;
+    let mut a = ArtOptions::default();
+    (a.dot_ratio, a.color) = (ratio, color);
+    s.module_shape = ModuleShape::Round;
+    let img = render(&code, &s, &picture(50, 50, |_, _| [255; 4]), &a);
+    let (mx, my) = (0..code.size())
+        .flat_map(|y| (0..code.size()).map(move |x| (x, y)))
+        .find(|&(x, y)| code.role(x, y) == ModuleRole::Data && code.is_dark(x, y))
+        .unwrap();
+    let at = |m: usize| (m as u32 + s.quiet_zone) * px;
+    (0..px * px)
+        .map(|i| 255 - img.pixel(at(mx) + i % px, at(my) + i / px)[0])
+        .collect()
+}
+
+// In colour, a round dot is a centred circle module_px * dot_ratio across: each
+// pixel's weight is the share of it inside, counted here on a 64 x 64 grid.
+#[test]
+fn round_colour_dots_weigh_pixels_by_the_share_inside_the_circle() {
+    for px in [8, 9, 10, 13, 32] {
+        for ratio in [0.2, 0.55, 0.62, 1.0] {
+            let got = round_weights(px, ratio, ColorMode::Color);
+            let (r, c) = (px as f64 * ratio as f64 / 2.0, px as f64 / 2.0);
+            for (i, &w) in got.iter().enumerate() {
+                let (x, y) = (i as u32 % px, i as u32 / px);
+                let d = |p: u32, k: u32| p as f64 + (k as f64 + 0.5) / 64.0 - c;
+                let inside = (0..64 * 64)
+                    .filter(|k| d(x, k % 64).powi(2) + d(y, k / 64).powi(2) < r * r)
+                    .count();
+                let want = inside as f64 / 4096.0 * 255.0;
+                assert!(
+                    (w as f64 - want).abs() <= 3.0,
+                    "{px} px x {ratio}, pixel ({x},{y}): {w}, not {want}"
+                );
+                // the same from every side
+                let at = |x: u32, y: u32| got[(y * px + x) as usize];
+                assert_eq!(w, at(px - 1 - x, y), "{px} px x {ratio}: left and right");
+                assert_eq!(w, at(x, px - 1 - y), "{px} px x {ratio}: top and bottom");
+            }
+        }
+    }
+}
+
+// In mono, a round dot is the pixels whose centres lie in a circle as wide as
+// the square mono dot. Drawn by hand.
+#[test]
+fn round_mono_dots_are_whole_pixels() {
+    let cases: [(u32, f32, &[&str]); 4] = [
+        (8, 0.2, &["##", "##"]), // 2 px: too small to round off
+        (8, 0.55, &[".##.", "####", "####", ".##."]),
+        (9, 0.55, &[".###.", "#####", "#####", "#####", ".###."]),
+        (
+            8,
+            1.0,
+            &[
+                "..####..", ".######.", "########", "########", "########", "########", ".######.",
+                "..####..",
+            ],
+        ),
+    ];
+    for (px, ratio, rows) in cases {
+        let off = (px as usize - rows.len()) / 2;
+        let mut want = vec![0; (px * px) as usize];
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                want[(y + off) * px as usize + x + off] = if c == '#' { 255 } else { 0 };
+            }
+        }
+        let got = round_weights(px, ratio, ColorMode::Mono);
+        assert_eq!(got, want, "{px} px x {ratio}");
+    }
+}
+
+// Round finder patterns in an art code are the plain code's, whatever the
+// picture, and mono keeps two colours. Timing and alignment patterns stay
+// square even when modules are round.
+#[test]
+fn art_codes_draw_round_finders_and_square_timing() {
+    let mut s = style();
+    let code = &codes()[1];
+    let square = Renderer::cpu().render(code, &s).unwrap();
+    (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
+    let plain = Renderer::cpu().render(code, &s).unwrap();
+    let (px, qz, far) = (s.module_px, s.quiet_zone, code.size() as u32 - 7);
+    for color in [ColorMode::Color, ColorMode::Mono] {
+        let mut a = ArtOptions::default();
+        a.color = color;
+        let img = render(code, &s, &noise_for(code, &s), &a);
+        let (mut finder, mut other) = (0, 0);
+        each_pixel(code, &s, &a, &img, |_, _, _| {}); // same size as the plain code
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                let (mx, my) = ((x / px).wrapping_sub(qz), (y / px).wrapping_sub(qz));
+                let size = code.size() as u32;
+                if mx >= size || my >= size {
+                    continue;
+                }
+                if code.role(mx as usize, my as usize) != ModuleRole::Function {
+                    continue;
+                }
+                let got = img.pixel(x, y);
+                if (mx < 7 || mx >= far) && (my < 7 || my >= far) && !(mx >= far && my >= far) {
+                    finder += 1;
+                    if color == ColorMode::Mono {
+                        assert!(got == s.dark || got == s.light, "({x},{y}): {got:?}");
+                    } else {
+                        assert_eq!(got, plain.pixel(x, y), "({x},{y})");
+                    }
+                } else {
+                    other += 1;
+                    assert_eq!(got, square.pixel(x, y), "({x},{y})");
+                }
+            }
+        }
+        assert!(finder == 3 * 49 * px * px && other > 0);
+    }
+}

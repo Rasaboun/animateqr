@@ -78,6 +78,8 @@ const options: Schema = {
   quietZone: whole(2 ** 32 - 1),
   dark: rgba,
   light: rgba,
+  moduleShape: oneOf('square', 'round'),
+  finderShape: oneOf('square', 'round'),
   art: nested({
     picture: (v, name) => checkUri(name, v),
     fit: oneOf('contain', 'cover'),
