@@ -13,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useKeyboardUp } from "../lib/keyboard";
 import { type Content, type Security, describe, locationProblem } from "../lib/content";
 import type { Media } from "../lib/media";
-import { type Ec, type Format, type Look, type ScanResult, type Settings, type Size, downloadFormat, effectiveDots, effectiveSize, fileSize, gifBudget, isClear, isLightCode, presets, scanStatus, shadeFix, sizeLabel, sizePx } from "../lib/settings";
+import { type Ec, type Format, type Look, type ScanResult, type Settings, type Shape, type Size, downloadFormat, effectiveDots, effectiveSize, fileSize, gifBudget, isClear, isLightCode, presets, scanStatus, shadeFix, sizeLabel, sizePx } from "../lib/settings";
 import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
 import { PhotoPlus } from "./Landing";
 import { QrImage } from "./QrImage";
@@ -384,6 +384,8 @@ function More(p: Props) {
           </div>
         </Option>
       )}
+      <ShapeOption label="Dot shape" value={s.moduleShape} onChange={(moduleShape) => set({ moduleShape })} />
+      <ShapeOption label="Corner shape" value={s.finderShape} onChange={(finderShape) => set({ finderShape })} />
       {s.look !== "plain" && (
         <>
           <Slider label="Picture contrast" value={s.contrast} min={0} max={2} step={0.05} onChange={(contrast) => set({ contrast })} format={(v) => v.toFixed(2)} />
@@ -546,6 +548,23 @@ function VideoLength(p: Props & { duration: number }) {
         format={(v) => (v >= duration ? `${Math.round(duration * 10) / 10} s (all of it)` : `${v} s`)}
       />
     </>
+  );
+}
+
+function ShapeOption({ label, value, onChange }: { label: string; value: Shape; onChange: (v: Shape) => void }) {
+  return (
+    <Option label={label}>
+      <Segmented<Shape>
+        small
+        label={label}
+        value={value}
+        onChange={onChange}
+        options={[
+          { value: "square", label: "Square" },
+          { value: "round", label: "Round" },
+        ]}
+      />
+    </Option>
   );
 }
 

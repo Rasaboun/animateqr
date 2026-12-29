@@ -9,6 +9,21 @@ it("uses the same safer dots for the preview and GIF while preserving the still 
   expect(animatedOptions(animated).art?.dotRatio).toBe(0.55);
 });
 
+it("starts round dots wider, so they cover as much as square ones", () => {
+  const round = { ...defaultSettings, look: "picture" as const, moduleShape: "round" as const };
+  const picture = new Uint8Array();
+  expect(toOptions(round, picture).art?.dotRatio).toBe(0.45);
+  expect(animatedOptions({ ...round, look: "animated" }).art?.dotRatio).toBe(0.62);
+  expect(toOptions({ ...round, dotRatio: 0.3 }, picture).art?.dotRatio).toBe(0.3);
+});
+
+it("passes both shapes to every look", () => {
+  const shapes = { moduleShape: "round" as const, finderShape: "round" as const };
+  expect(toOptions({ ...defaultSettings, ...shapes })).toMatchObject(shapes);
+  expect(animatedOptions({ ...defaultSettings, ...shapes })).toMatchObject(shapes);
+  expect(toOptions(defaultSettings)).toMatchObject({ moduleShape: "square", finderShape: "square" });
+});
+
 it("requests a compact GIF without overriding the selected dot size", () => {
   const options = animatedOptions({ ...defaultSettings, look: "animated", dotRatio: 0.28 });
   expect(options.compactGif).toBe(true);

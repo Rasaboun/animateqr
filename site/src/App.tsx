@@ -19,7 +19,7 @@ import {
 } from "./lib/engine";
 import { EXAMPLE_TEXT, type Example, emojiFile, exampleMedia, examples, previewPath, previewModulePx } from "./lib/examples";
 import { type Media, MediaError, readMedia } from "./lib/media";
-import { type Settings, animatedDots, animatedOptions, defaultSettings, downloadFormat, effectiveDots, gifBudget, isLightCode, scanStatus, shadeFix, toOptions } from "./lib/settings";
+import { type Settings, animatedOptions, defaultDots, defaultSettings, downloadFormat, effectiveDots, gifBudget, isLightCode, scanStatus, shadeFix, toOptions } from "./lib/settings";
 import { spring } from "./components/Controls";
 import { type ExampleCode, Intro } from "./components/Landing";
 import { About, GitHubLink, TopBar } from "./components/Sections";
@@ -137,7 +137,7 @@ export default function App() {
     () => toOptions(settings, picture),
     // format, loop, fps and length don't change the still code
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings.look, settings.dark, settings.light, settings.clear, settings.size, settings.dotRatio, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
+    [settings.look, settings.dark, settings.light, settings.clear, settings.size, settings.dotRatio, settings.moduleShape, settings.finderShape, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
   );
 
   // the first code after an empty field rises with the wave
@@ -361,7 +361,8 @@ export default function App() {
     if (fix === "dots") {
       const ratio = effectiveDots(settings);
       const step = Math.min(1, Math.round((ratio + 0.1) * 100) / 100);
-      set({ dotRatio: animatedMedia && ratio < animatedDots ? animatedDots : step });
+      const safe = defaultDots(settings.moduleShape, true);
+      set({ dotRatio: animatedMedia && ratio < safe ? safe : step });
     }
     if (fix === "ec") set({ ec: settings.ec === "" || settings.ec === "L" ? "M" : settings.ec === "M" ? "Q" : "H" });
     // a white code needs a darker colour on a solid background
