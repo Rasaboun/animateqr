@@ -3,8 +3,15 @@ import type { GifScanReport, Options, PreviewScanReport, Rgba, ScanReport } from
 
 export type ScanResult = ScanReport | PreviewScanReport | GifScanReport;
 
-// At 0.52 Apple Vision missed some frames that passed both decoder checks.
-export const animatedDots = 0.55;
+export type Shape = "square" | "round";
+
+/**
+ * The dot width a look starts with. Animated squares need 0.55: at 0.52 Apple
+ * Vision missed some frames that passed both decoder checks. Round dots are
+ * wider, to cover as much of the module as the square ones do.
+ */
+export const defaultDots = (shape: Shape, animated: boolean) =>
+  shape === "round" ? (animated ? 0.62 : 0.45) : animated ? 0.55 : 0.4;
 export const gifBudget = 10_000_000;
 
 export function fileSize(bytes: number) {
@@ -41,6 +48,9 @@ export type Settings = {
   size: Size | null;
   /** null keeps the look's default until the user moves the slider. */
   dotRatio: number | null;
+  /** Modules of a plain code, dots of the others. */
+  moduleShape: Shape;
+  finderShape: Shape;
   contrast: number;
   brightness: number;
   mono: boolean;
@@ -60,6 +70,8 @@ export const defaultSettings: Settings = {
   clear: false,
   size: null,
   dotRatio: null,
+  moduleShape: "square",
+  finderShape: "square",
   contrast: 1,
   brightness: 1,
   mono: false,
@@ -75,7 +87,7 @@ export const defaultSettings: Settings = {
 export const sizePx: Record<Size, number> = { S: 8, M: 16, L: 24 };
 export const sizeLabel: Record<Size, string> = { S: "Small", M: "Medium", L: "Large" };
 export const effectiveSize = (s: Settings): Size => s.size ?? (s.look === "animated" ? "S" : "M");
-export const effectiveDots = (s: Settings) => s.dotRatio ?? (s.look === "animated" ? animatedDots : 0.4);
+export const effectiveDots = (s: Settings) => s.dotRatio ?? defaultDots(s.moduleShape, s.look === "animated");
 
 /** Light colour always clearly brighter than the dark one: the library refuses the rest. */
 export const presets = [
@@ -128,6 +140,8 @@ export function toOptions(s: Settings, picture?: Uint8Array): Options {
   const o: Options = {
     modulePx: sizePx[effectiveSize(s)],
     quietZone: s.quietZone,
+    moduleShape: s.moduleShape,
+    finderShape: s.finderShape,
     dark: rgba(s.dark),
     // clear white under a dark code and clear black under a light one, so an
     // app that ignores transparency still shows a code that reads
