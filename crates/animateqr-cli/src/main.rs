@@ -1,14 +1,14 @@
 //! `animateqr`: write basic, art and animated QR codes, then check they scan.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Error, Fit, GifFrames, GifOptions, Limits,
-    ModuleShape, Picture, Renderer, Rgba, ScanReport, Style, check, gif_from_gif, jpeg, png, svg,
-    svg_art,
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Error, FinderShape, Fit, GifFrames,
+    GifOptions, Limits, LogoOptions, ModuleShape, Picture, PictureCorners, Renderer, Rgba,
+    ScanReport, Style, check, gif_from_gif, jpeg, png, svg, svg_art, svg_logo,
 };
 use clap::{Args, Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// QR codes that scan: basic, art (a picture blended in) and animated.
+/// QR codes that scan: basic, with a logo, art (a picture blended in) and animated.
 /// Every written code is checked: exit 2 means the file was written but does not scan.
 #[derive(Parser)]
 #[command(name = "animateqr", version)]
@@ -21,6 +21,17 @@ struct Cli {
 enum Cmd {
     /// A plain QR code (.png, .jpg, .jpeg or .svg).
     Basic(Common),
+    /// A QR code with a logo in the middle, whole and unblended (.png, .jpg, .jpeg or .svg). Its
+    /// error-correction level is H unless --ec is given.
+    Logo {
+        #[command(flatten)]
+        common: Common,
+        /// Picture to put in the middle (PNG, JPEG, GIF or WebP).
+        #[arg(long)]
+        picture: PathBuf,
+        #[command(flatten)]
+        logo: LogoArgs,
+    },
     /// A QR code with a picture blended in (.png, .jpg, .jpeg or .svg).
     Art {
         #[command(flatten)]
@@ -66,7 +77,8 @@ struct Common {
     /// Pixels per module, 4-32.
     #[arg(long)]
     module_px: Option<u32>,
-    /// Margin in modules, 4-16.
+    /// Margin in modules, 0-16 (default 4). With less than 4, put the code on a plain light
+    /// background
     #[arg(long)]
     quiet_zone: Option<u32>,
     /// Dark colour, RRGGBB or RRGGBBAA.
@@ -79,15 +91,26 @@ struct Common {
     /// cover less, so give them a larger --dot-ratio: 0.62 covers what a square dot does at 0.55
     #[arg(long, value_parser = parse_shape)]
     module_shape: Option<ModuleShape>,
-    /// Shape of the three corner patterns: square (the default) or round
-    #[arg(long, value_parser = parse_shape)]
-    finder_shape: Option<ModuleShape>,
+    /// Shape of the three corner patterns: square (the default), round (a disc in the middle) or
+    /// rounded (a square with round corners in the middle; also rounds an art code's small ones)
+    #[arg(long, value_parser = parse_finder_shape)]
+    finder_shape: Option<FinderShape>,
     /// JPEG quality, 1-100.
     #[arg(long, default_value_t = 90)]
     jpeg_quality: u8,
     /// Skip the scan check.
     #[arg(long)]
     no_check: bool,
+}
+
+#[derive(Args)]
+struct LogoArgs {
+    /// Side of the square the logo is fitted into, as a share of the code's, 0.1-0.3 (default 0.25)
+    #[arg(long)]
+    size: Option<f32>,
+    /// Shape of the logo's corners: square (the default) or rounded
+    #[arg(long, value_parser = parse_corners)]
+    corners: Option<PictureCorners>,
 }
 
 #[derive(Args, Default)]
@@ -109,6 +132,9 @@ struct ArtArgs {
     /// picture; larger scans when small or blurred
     #[arg(long)]
     dot_ratio: Option<f32>,
+    /// Shape of the picture's corners: square (the default) or rounded
+    #[arg(long, value_parser = parse_corners)]
+    picture_corners: Option<PictureCorners>,
 }
 
 fn main() -> ExitCode {
@@ -130,12 +156,24 @@ fn main() -> ExitCode {
 }
 
 fn run(cmd: Cmd) -> Result<ExitCode, String> {
+    let mut logo = None;
     let (common, picture, gif, art) = match cmd {
         Cmd::Check { image, text } => {
             let failed = scan_failures(&read(&image)?, &text, &code_limits())?;
             return Ok(verdict(&image, &failed));
         }
         Cmd::Basic(common) => (common, None, None, ArtArgs::default()),
+        Cmd::Logo {
+            common,
+            picture,
+            logo: args,
+        } => {
+            let mut o = LogoOptions::default();
+            o.size = args.size.unwrap_or(o.size);
+            o.corners = args.corners.unwrap_or(o.corners);
+            logo = Some(o);
+            (common, Some(picture), None, ArtArgs::default())
+        }
         Cmd::Art {
             common,
             picture,
@@ -155,7 +193,10 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
         (_, true) => return Err("video output must end in .gif".into()),
     }
 
-    let mut enc = EncodeOptions::default();
+    let mut enc = match logo {
+        Some(_) => EncodeOptions::for_logo(),
+        None => EncodeOptions::default(),
+    };
     enc.ec_level = common.ec.unwrap_or(enc.ec_level);
     enc.version = common.qr_version;
     let code = Code::encode(&common.text, &enc).map_err(msg)?;
@@ -171,6 +212,7 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
     opts.contrast = art.contrast.unwrap_or(opts.contrast);
     opts.brightness = art.brightness.unwrap_or(opts.brightness);
     opts.dot_ratio = art.dot_ratio.unwrap_or(opts.dot_ratio);
+    opts.picture_corners = art.picture_corners.unwrap_or(opts.picture_corners);
     if art.mono {
         opts.color = ColorMode::Mono;
     }
@@ -180,9 +222,10 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
         Some(p) => Some(Picture::decode(&read(p)?, &Limits::default()).map_err(msg)?),
         None => None,
     };
-    let raster = || match &picture {
-        Some(p) => renderer.render_art(&code, &style, p, &opts),
-        None => renderer.render(&code, &style),
+    let raster = || match (&picture, &logo) {
+        (Some(p), Some(o)) => renderer.render_logo(&code, &style, p, o),
+        (Some(p), None) => renderer.render_art(&code, &style, p, &opts),
+        (None, _) => renderer.render(&code, &style),
     };
     // An SVG cannot be read back without a rasteriser, so the raster render
     // made with the same options is checked instead.
@@ -198,9 +241,10 @@ fn run(cmd: Cmd) -> Result<ExitCode, String> {
         ),
         ("svg", _) => {
             svg_raster = Some(raster().map_err(msg)?);
-            match &picture {
-                Some(p) => svg_art(&code, &style, p, &opts),
-                None => svg(&code, &style),
+            match (&picture, &logo) {
+                (Some(p), Some(o)) => svg_logo(&code, &style, p, o),
+                (Some(p), None) => svg_art(&code, &style, p, &opts),
+                (None, _) => svg(&code, &style),
             }
             .map(String::into_bytes)
         }
@@ -313,6 +357,23 @@ fn parse_shape(s: &str) -> Result<ModuleShape, String> {
         "square" => Ok(ModuleShape::Square),
         "round" => Ok(ModuleShape::Round),
         _ => Err("expected square or round".into()),
+    }
+}
+
+fn parse_finder_shape(s: &str) -> Result<FinderShape, String> {
+    match s {
+        "square" => Ok(FinderShape::Square),
+        "round" => Ok(FinderShape::Round),
+        "rounded" => Ok(FinderShape::Rounded),
+        _ => Err("expected square, round or rounded".into()),
+    }
+}
+
+fn parse_corners(s: &str) -> Result<PictureCorners, String> {
+    match s {
+        "square" => Ok(PictureCorners::Square),
+        "rounded" => Ok(PictureCorners::Rounded),
+        _ => Err("expected square or rounded".into()),
     }
 }
 

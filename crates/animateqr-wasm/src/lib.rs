@@ -1,8 +1,8 @@
 //! WebAssembly bindings for animateqr (npm package `animateqr`). Every call
 //! returns a Promise; errors reject with a message string.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, GifWriter, Limits,
-    ModuleShape, Picture, Renderer, Style,
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, FinderShape, Fit, GifOptions, GifWriter,
+    Limits, LogoOptions, ModuleShape, Picture, PictureCorners, Renderer, Style,
 };
 use js_sys::Uint8Array;
 use serde::Deserialize;
@@ -13,20 +13,34 @@ use wasm_bindgen::prelude::*;
 const TS_TYPES: &str = r#"
 export type Rgba = [number, number, number, number];
 export type Options = {
-  ecLevel?: "L" | "M" | "Q" | "H"; version?: number; modulePx?: number; quietZone?: number;
+  ecLevel?: "L" | "M" | "Q" | "H"; version?: number; modulePx?: number;
+  /** Margin in modules, 0 to 16 (default 4). With less than 4, put the code on a plain light
+   * background. */
+  quietZone?: number;
   dark?: Rgba; light?: Rgba;
   /** Shape of the modules, or of an art code's dots (default "square"). A round dot covers less than
    * a square one of the same width, so give it a larger dotRatio: 0.62 covers what a square dot
    * does at 0.55. */
   moduleShape?: "square" | "round";
-  /** Shape of the three finder patterns in the corners (default "square"). */
-  finderShape?: "square" | "round";
+  /** Shape of the three finder patterns in the corners (default "square"): "round" has a disc in the
+   * middle, "rounded" a square with round corners. "rounded" also shapes an art code's small
+   * alignment patterns. */
+  finderShape?: "square" | "round" | "rounded";
   art?: { picture?: Uint8Array; fit?: "contain" | "cover"; contrast?: number; brightness?: number;
     color?: "color" | "mono";
     /** Dot width as a share of the module, 0.2 to 1.0 (default 0.55). Centred; in colour its edge
      * pixels blend with the picture, in mono it rounds to whole pixels. Smaller shows more of the
      * picture; larger scans when small or blurred. */
-    dotRatio?: number };
+    dotRatio?: number;
+    /** Shape of the picture's corners (default "square"). */
+    pictureCorners?: "square" | "rounded" };
+  /** A logo in the middle, whole and unblended. The code then has ecLevel "H" unless you set another.
+   * Not for GIFs, nor with art.picture. */
+  logo?: { picture: Uint8Array;
+    /** Side of the square it is fitted into, as a share of the code's: 0.1 to 0.3 (default 0.25). */
+    size?: number;
+    /** Shape of its corners (default "square"). */
+    corners?: "square" | "rounded" };
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
   repeat?: number;
   /** Use a smaller palette for GIF output. QR colours stay exact. */
@@ -48,9 +62,10 @@ struct Options {
     dark: Option<[u8; 4]>,
     light: Option<[u8; 4]>,
     module_shape: Option<ShapeOption>,
-    finder_shape: Option<ShapeOption>,
+    finder_shape: Option<FinderOption>,
     // Option so an explicit `undefined`/`null` means "defaults" too
     art: Option<Art>,
+    logo: Option<Logo>,
     limits: Option<LimitOptions>,
     repeat: Option<u16>,
     compact_gif: Option<bool>,
@@ -74,6 +89,16 @@ struct Art {
     brightness: Option<f32>,
     color: Option<ColorOption>,
     dot_ratio: Option<f32>,
+    picture_corners: Option<CornersOption>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Logo {
+    #[serde(with = "serde_bytes")]
+    picture: Vec<u8>,
+    size: Option<f32>,
+    corners: Option<CornersOption>,
 }
 
 #[derive(Deserialize)]
@@ -97,6 +122,21 @@ enum ShapeOption {
     Round,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FinderOption {
+    Square,
+    Round,
+    Rounded,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum CornersOption {
+    Square,
+    Rounded,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct LimitOptions {
@@ -115,6 +155,7 @@ struct Parsed {
     repeat: Option<u16>,
     compact_gif: bool,
     picture: Option<Vec<u8>>,
+    logo: Option<(Vec<u8>, LogoOptions)>,
 }
 
 fn err(e: impl std::fmt::Display) -> JsValue {
@@ -155,7 +196,10 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
             },
         )?
     };
-    let mut encode = EncodeOptions::default();
+    let mut encode = match o.logo {
+        Some(_) => EncodeOptions::for_logo(),
+        None => EncodeOptions::default(),
+    };
     if let Some(ec) = o.ec_level {
         encode.ec_level = match ec {
             Ec::L => EcLevel::L,
@@ -170,12 +214,19 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
     style.quiet_zone = o.quiet_zone.unwrap_or(style.quiet_zone);
     style.dark = o.dark.unwrap_or(style.dark);
     style.light = o.light.unwrap_or(style.light);
-    let shape = |s: ShapeOption| match s {
-        ShapeOption::Square => ModuleShape::Square,
-        ShapeOption::Round => ModuleShape::Round,
-    };
-    style.module_shape = o.module_shape.map_or(style.module_shape, shape);
-    style.finder_shape = o.finder_shape.map_or(style.finder_shape, shape);
+    if let Some(shape) = o.module_shape {
+        style.module_shape = match shape {
+            ShapeOption::Square => ModuleShape::Square,
+            ShapeOption::Round => ModuleShape::Round,
+        };
+    }
+    if let Some(shape) = o.finder_shape {
+        style.finder_shape = match shape {
+            FinderOption::Square => FinderShape::Square,
+            FinderOption::Round => FinderShape::Round,
+            FinderOption::Rounded => FinderShape::Rounded,
+        };
+    }
     let (oa, ol) = (o.art.unwrap_or_default(), o.limits.unwrap_or_default());
     let mut art = ArtOptions::default();
     if let Some(fit) = oa.fit {
@@ -193,6 +244,22 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
     art.contrast = oa.contrast.unwrap_or(art.contrast);
     art.brightness = oa.brightness.unwrap_or(art.brightness);
     art.dot_ratio = oa.dot_ratio.unwrap_or(art.dot_ratio);
+    let corners = |c: CornersOption| match c {
+        CornersOption::Square => PictureCorners::Square,
+        CornersOption::Rounded => PictureCorners::Rounded,
+    };
+    art.picture_corners = oa.picture_corners.map_or(art.picture_corners, corners);
+    if o.logo.is_some() && oa.picture.is_some() {
+        return Err(err(
+            "invalid option: logo and art.picture can't be used together",
+        ));
+    }
+    let logo = o.logo.map(|l| {
+        let mut options = LogoOptions::default();
+        options.size = l.size.unwrap_or(options.size);
+        options.corners = l.corners.map_or(options.corners, corners);
+        (l.picture, options)
+    });
     let mut limits = Limits::default();
     limits.max_width = ol.max_width.unwrap_or(limits.max_width);
     limits.max_height = ol.max_height.unwrap_or(limits.max_height);
@@ -206,10 +273,23 @@ fn parse(text: &str, options: JsValue) -> Result<Parsed, JsValue> {
         repeat: o.repeat,
         compact_gif: o.compact_gif.unwrap_or_default(),
         picture: oa.picture,
+        logo,
     })
 }
 
 impl Parsed {
+    fn decode(&self, bytes: &[u8]) -> Result<Picture, JsValue> {
+        Picture::decode(bytes, &self.limits).map_err(err)
+    }
+
+    /// Refuses a logo, which a GIF's moving picture leaves no place for.
+    fn without_logo(self) -> Result<Self, JsValue> {
+        match self.logo {
+            Some(_) => Err(err("invalid option: logo can't be used for a GIF")),
+            None => Ok(self),
+        }
+    }
+
     fn gif_options(&self) -> GifOptions {
         let mut g = GifOptions::default();
         g.repeat = self.repeat;
@@ -219,7 +299,8 @@ impl Parsed {
     }
 }
 
-/// Renders a PNG or JPEG (an art code if `options.art.picture` is set).
+/// Renders a PNG or JPEG (an art code if `options.art.picture` is set, one with a
+/// logo if `options.logo` is).
 /// `jpegQuality` is 1..=100, default 90.
 #[wasm_bindgen]
 pub async fn generate(
@@ -231,12 +312,10 @@ pub async fn generate(
     let (text, format) = (string_arg(&text, "text")?, string_arg(&format, "format")?);
     let p = parse(&text, options)?;
     let renderer = Renderer::cpu();
-    let image = match &p.picture {
-        Some(bytes) => {
-            let picture = Picture::decode(bytes, &p.limits).map_err(err)?;
-            renderer.render_art(&p.code, &p.style, &picture, &p.art)
-        }
-        None => renderer.render(&p.code, &p.style),
+    let image = match (&p.logo, &p.picture) {
+        (Some((logo, o)), _) => renderer.render_logo(&p.code, &p.style, &p.decode(logo)?, o),
+        (_, Some(pic)) => renderer.render_art(&p.code, &p.style, &p.decode(pic)?, &p.art),
+        _ => renderer.render(&p.code, &p.style),
     }
     .map_err(err)?;
     let bytes = match format.as_str() {
@@ -252,19 +331,18 @@ pub async fn generate(
     Ok(bytes.as_slice().into())
 }
 
-/// Renders an SVG (an art code if `options.art.picture` is set).
+/// Renders an SVG (an art code if `options.art.picture` is set, one with a logo if
+/// `options.logo` is).
 #[wasm_bindgen(js_name = "generateSvg")]
 pub async fn generate_svg(
     #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
     #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
 ) -> Result<String, JsValue> {
     let p = parse(&string_arg(&text, "text")?, options)?;
-    match &p.picture {
-        Some(bytes) => {
-            let picture = Picture::decode(bytes, &p.limits).map_err(err)?;
-            animateqr::svg_art(&p.code, &p.style, &picture, &p.art)
-        }
-        None => animateqr::svg(&p.code, &p.style),
+    match (&p.logo, &p.picture) {
+        (Some((logo, o)), _) => animateqr::svg_logo(&p.code, &p.style, &p.decode(logo)?, o),
+        (_, Some(pic)) => animateqr::svg_art(&p.code, &p.style, &p.decode(pic)?, &p.art),
+        _ => animateqr::svg(&p.code, &p.style),
     }
     .map_err(err)
 }
@@ -277,7 +355,7 @@ pub async fn generate_gif(
     #[wasm_bindgen(unchecked_param_type = "Uint8Array")] gif: JsValue,
 ) -> Result<Uint8Array, JsValue> {
     let gif = bytes_arg(&gif, "gif")?;
-    let p = parse(&string_arg(&text, "text")?, options)?;
+    let p = parse(&string_arg(&text, "text")?, options)?.without_logo()?;
     let out = animateqr::gif_from_gif(
         &Renderer::cpu(),
         &p.code,
@@ -317,7 +395,7 @@ impl GifBuilder {
         #[wasm_bindgen(unchecked_param_type = "string")] text: JsValue,
         #[wasm_bindgen(unchecked_param_type = "Options")] options: JsValue,
     ) -> Result<GifBuilder, JsValue> {
-        let p = parse(&string_arg(&text, "text")?, options)?;
+        let p = parse(&string_arg(&text, "text")?, options)?.without_logo()?;
         let writer = Renderer::cpu()
             .gif_writer(&p.code, &p.style, &p.art, Vec::new(), &p.gif_options())
             .map_err(err)?;

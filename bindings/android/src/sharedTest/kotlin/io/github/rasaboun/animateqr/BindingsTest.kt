@@ -52,10 +52,11 @@ abstract class BindingsTest {
             "version_3" to png(Options(version = 3u)),
             "module_px_5" to png(Options(modulePx = 5u)),
             "quiet_zone_9" to png(Options(quietZone = 9u)),
+            "quiet_zone_0" to png(Options(quietZone = 0u)),
             "dark" to png(Options(dark = Color(32u, 48u, 64u, 255u))),
             "light" to png(Options(light = Color(255u, 255u, 255u, 0u))),
             "module_shape" to png(Options(moduleShape = ModuleShape.ROUND)),
-            "finder_shape" to png(Options(finderShape = ModuleShape.ROUND)),
+            "finder_shape" to png(Options(finderShape = FinderShape.ROUND)),
             "art_png" to png(art(ArtOptions())),
             "art_fit_cover" to png(art(ArtOptions(fit = Fit.COVER))),
             "art_contrast" to png(art(ArtOptions(contrast = 1.8f))),
@@ -63,8 +64,15 @@ abstract class BindingsTest {
             "art_color_mono" to png(art(ArtOptions(color = ColorMode.MONO))),
             "art_dot_ratio" to png(art(ArtOptions(dotRatio = 0.25f))),
             "art_module_shape" to png(art(ArtOptions()).copy(moduleShape = ModuleShape.ROUND)),
+            "art_finder_shape_rounded" to
+                png(art(ArtOptions()).copy(version = 3u, finderShape = FinderShape.ROUNDED)),
+            "art_picture_corners" to
+                png(art(ArtOptions(fit = Fit.COVER, pictureCorners = PictureCorners.ROUNDED))),
             "art_jpeg" to generate("hello", art(ArtOptions()), Format.Jpeg(75u)),
             "art_svg" to generateSvg("hello", art(ArtOptions())).toByteArray(Charsets.UTF_8),
+            "logo_png" to png(Options(logo = Logo(picture, 0.3f, PictureCorners.ROUNDED))),
+            "logo_svg" to
+                generateSvg("hello", Options(logo = Logo(picture))).toByteArray(Charsets.UTF_8),
             "gif_builder" to built,
             "gif_builder_repeat" to gifBuilder(Options(repeat = 3u)),
             "gif_from_gif" to generateGif("hello", Options(), built),

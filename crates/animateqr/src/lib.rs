@@ -14,6 +14,7 @@ mod gif_frames;
 mod gif_writer;
 mod image;
 mod limits;
+mod logo;
 #[cfg(any(feature = "png", feature = "jpeg"))]
 mod output;
 mod picture;
@@ -42,6 +43,8 @@ pub use output::jpeg;
 pub use output::png;
 pub use picture::Picture;
 pub use render::Renderer;
-pub use style::{ArtOptions, ColorMode, Fit, ModuleShape, Style};
+pub use style::{
+    ArtOptions, ColorMode, FinderShape, Fit, LogoOptions, ModuleShape, PictureCorners, Style,
+};
 #[cfg(feature = "svg")]
-pub use svg::{svg, svg_art};
+pub use svg::{svg, svg_art, svg_logo};

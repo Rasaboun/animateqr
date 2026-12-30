@@ -71,6 +71,12 @@ const nested =
   (v, name) =>
     checkObject(v, schema, name);
 
+const logo = nested({
+  picture: (v, name) => checkUri(name, v),
+  size: real,
+  corners: oneOf('square', 'rounded'),
+});
+
 const options: Schema = {
   ecLevel: oneOf('L', 'M', 'Q', 'H'),
   version: whole(255),
@@ -79,7 +85,7 @@ const options: Schema = {
   dark: rgba,
   light: rgba,
   moduleShape: oneOf('square', 'round'),
-  finderShape: oneOf('square', 'round'),
+  finderShape: oneOf('square', 'round', 'rounded'),
   art: nested({
     picture: (v, name) => checkUri(name, v),
     fit: oneOf('contain', 'cover'),
@@ -87,7 +93,13 @@ const options: Schema = {
     brightness: real,
     color: oneOf('color', 'mono'),
     dotRatio: real,
+    pictureCorners: oneOf('square', 'rounded'),
   }),
+  logo: (v, name) => {
+    const checked = logo(v, name) as Record<string, unknown>;
+    if (!('picture' in checked)) throw invalid(`${name}.picture is missing`);
+    return checked;
+  },
   limits: nested({
     maxWidth: whole(2 ** 32 - 1),
     maxHeight: whole(2 ** 32 - 1),

@@ -61,7 +61,8 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 ## Options and sizes
 
 - **`module_px`:** 4 to 32 pixels per module, default 8. Art codes need at least 8.
-- **Quiet zone:** 4 to 16 modules, default 4.
+- **Quiet zone:** 0 to 16 modules, default 4, the least ISO/IEC 18004 asks for. Below 4 the code's
+  surroundings must do the margin's work, and `check()` cannot see them.
 - **Output side:** `(modules + 2 × quiet_zone) × module_px` pixels. The largest code, version 40
   at 32 px with a 16-module margin, is 6688 px.
 - **Colours:** RGBA, default black on white.
@@ -147,7 +148,8 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 
 ## Shapes
 
-`Style::module_shape` and `Style::finder_shape` are `Square` (default) or `Round`.
+`Style::module_shape` is `Square` (default) or `Round`, `Style::finder_shape` one of these or `Rounded`,
+and `ArtOptions::picture_corners` `Square` (default) or `Rounded`.
 
 - **Modules:** every dark module of a plain code outside its finder patterns is a circle as wide as
   the module. In an art code the option shapes the dots; timing, alignment and format modules stay
@@ -155,6 +157,12 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 - **Finder patterns:** a 7-module frame with corners of radius 2 modules, a 5-module hole with corners
   of radius 1, and a 3-module disc. It is drawn as one shape, not module by module, because the round
   frame crosses modules that are light in the grid. Full circles made rxing miss a few codes.
+- **`Rounded`** finder patterns have the same frame and hole around a 3-module square with corners of
+  radius 1. In an art code the alignment patterns follow: a dark 5-module square with corners of 1.5, a
+  light 3-module one with corners of 1 and a dark disc. Plain codes keep theirs, whose modules are
+  drawn like all others. The timing lines always stay square.
+- **Picture corners** are cut with a radius of 3 modules, at most half the picture's shorter side, and
+  show the light colour outside. The dots there stay, so no module is lost.
 - **Checking round finder patterns:** `rqrr`, which `check()` uses, locates a code by the frame's
   corners: rounding them by half a module already breaks version 1 codes. So when the normal reads
   fail, `check()` looks for upright finder patterns by the 1:1:3:1:1 rhythm of their middle row and
@@ -169,6 +177,25 @@ browser, a server, an iOS or Android app, or the command line. It produces QR co
 - **Same bytes everywhere:** the share is summed over 128 thin rows of the pixel, each as long as the
   shape's chord at its middle. That needs only `sqrt` and basic arithmetic, which IEEE 754 rounds the
   same way on every platform; `sin` and `acos` it does not.
+
+## Logos
+
+`render_logo` and `svg_logo` draw a plain code with a picture in the middle.
+
+1. **The logo's square** is the largest odd number of modules at or under `size × modules`. A code's
+   side is odd too, so the square is centred on the grid.
+2. **Fit:** always `Contain`, laid over the light colour. Rounded corners have a radius of a fifth of
+   the fitted logo's shorter side.
+3. **The space left empty** is every module the fitted logo touches and one more on each side. It is
+   worked out at 32 px per module, so it does not change with `module_px`.
+4. **What may be covered:** data and alignment modules only, never finder, timing or format ones, and
+   of the data modules at most 4, 7, 8 and 16% at levels L, M, Q and H. More is an `InvalidOption`. The
+   limits are under two thirds of the smallest share that failed a scan (see [`tuning.md`](tuning.md)).
+5. **Encoding:** `EncodeOptions::for_logo()` is level H with `min_version` 3, where every allowed size
+   fits. The packages use it when a logo is set; a level or version given by the caller wins.
+
+The SVG embeds the logo once, resized to 32 px per module, over the same shapes as a plain code. GIFs
+take no logo, and a logo with a blended picture is refused, not ignored.
 
 ## Picture preparation
 

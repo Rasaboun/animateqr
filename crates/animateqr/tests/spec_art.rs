@@ -786,7 +786,7 @@ fn art_codes_draw_round_finders_and_square_timing() {
     let mut s = style();
     let code = &codes()[1];
     let square = Renderer::cpu().render(code, &s).unwrap();
-    (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
+    (s.module_shape, s.finder_shape) = (ModuleShape::Round, FinderShape::Round);
     let plain = Renderer::cpu().render(code, &s).unwrap();
     let (px, qz, far) = (s.module_px, s.quiet_zone, code.size() as u32 - 7);
     for color in [ColorMode::Color, ColorMode::Mono] {
@@ -821,4 +821,186 @@ fn art_codes_draw_round_finders_and_square_timing() {
         }
         assert!(finder == 3 * 49 * px * px && other > 0);
     }
+}
+
+/// The share of pixel (`x`, `y`) inside a square of `side` with corners of
+/// radius `r`, its top left corner at (`left`, `top`): counted on a 32 x 32 grid.
+fn share(x: u32, y: u32, (left, top): (f64, f64), side: f64, r: f64) -> f64 {
+    let into = |p: u32, k: u32, from: f64| {
+        let v = p as f64 + (k as f64 + 0.5) / 32.0 - from;
+        // how far outside the square, or into a corner's own square
+        (
+            (r - v).max(v - (side - r)).max(0.0),
+            (0.0..=side).contains(&v),
+        )
+    };
+    let inside = (0..32 * 32).filter(|k| {
+        let ((dx, across), (dy, down)) = (into(x, k % 32, left), into(y, k / 32, top));
+        across && down && dx * dx + dy * dy <= r * r
+    });
+    inside.count() as f64 / 1024.0
+}
+
+// Rounded alignment patterns are a dark frame, a light hole and a dark centre
+// laid straight on the picture, which shows around the frame. Every other
+// function module outside the finder patterns is the plain code's.
+#[test]
+fn rounded_alignment_patterns_lie_on_the_picture() {
+    let (mut s, code) = (style(), &codes()[1]);
+    let square = Renderer::cpu().render(code, &s).unwrap();
+    s.finder_shape = FinderShape::Rounded;
+    let (px, qz, n) = (s.module_px, s.quiet_zone, code.size() as u32);
+    let first = n - 9; // the only alignment pattern of versions 2 to 6
+    // one colour, so that a neighbour's pixel can't pass for the right one
+    let paint = [200, 40, 120, 255];
+    let pic = picture(20, 20, |_, _| paint);
+    for color in [ColorMode::Color, ColorMode::Mono] {
+        let mut a = ArtOptions::default();
+        a.color = color;
+        let img = render(code, &s, &pic, &a);
+        let under = if color == ColorMode::Mono {
+            s.dark
+        } else {
+            paint
+        };
+        for y in 0..n * px {
+            for x in 0..n * px {
+                let (mx, my) = (x / px, y / px);
+                let got = img.pixel(x + qz * px, y + qz * px);
+                let within = |v: u32| (first..first + 5).contains(&v);
+                if !(within(mx) && within(my)) {
+                    let finder = (mx < 7 || mx >= n - 7) && (my < 7 || my >= n - 7);
+                    let function = code.role(mx as usize, my as usize) == ModuleRole::Function;
+                    if function && !finder {
+                        assert_eq!(got, square.pixel(x + qz * px, y + qz * px), "({x},{y})");
+                    }
+                    continue;
+                }
+                if color == ColorMode::Mono {
+                    assert!(got == s.dark || got == s.light, "({x},{y}): {got:?}");
+                    continue;
+                }
+                let part = |inset: f64, side: f64, r: f64| {
+                    let at = (first as f64 + inset) * px as f64;
+                    share(x, y, (at, at), side * px as f64, r * px as f64)
+                };
+                let (frame, hole, eye) = (
+                    part(0.0, 5.0, 1.5),
+                    part(1.0, 3.0, 1.0),
+                    part(2.0, 1.0, 0.5),
+                );
+                for c in 0..3 {
+                    let want = under[c] as f64 * (1.0 - frame)
+                        + s.light[c] as f64 * (hole - eye)
+                        + s.dark[c] as f64 * (frame - hole + eye);
+                    assert!(
+                        (got[c] as f64 - want).abs() <= 4.0,
+                        "({x},{y}): {got:?}, not {want}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+// Rounded picture corners show the light colour outside a circle of 3 modules,
+// wherever the picture lies: the whole code area, or the fitted picture inside
+// it. The dots stay, and square corners are the default.
+#[test]
+fn rounded_picture_corners_show_the_light_colour() {
+    let (s, code) = (style(), &codes()[0]);
+    let (px, qz) = (s.module_px, s.quiet_zone);
+    let area = code.size() as u32 * px;
+    let paint = [200, 40, 120, 255];
+    // (picture, fit, where it lands in the code area)
+    let half = area.div_ceil(2);
+    let cases = [
+        (
+            picture(20, 20, |_, _| paint),
+            Fit::Contain,
+            (0, 0, area, area),
+        ),
+        (
+            picture(40, 20, |_, _| paint),
+            Fit::Cover,
+            (0, 0, area, area),
+        ),
+        (
+            picture(40, 20, |_, _| paint),
+            Fit::Contain,
+            (0, (area - half) / 2, area, half),
+        ),
+        (
+            picture(20, 40, |_, _| paint),
+            Fit::Contain,
+            ((area - half) / 2, 0, half, area),
+        ),
+    ];
+    for (pic, fit, (left, top, w, h)) in &cases {
+        let mut a = ArtOptions::default();
+        a.fit = *fit;
+        let before = render(code, &s, pic, &a);
+        a.picture_corners = PictureCorners::Rounded;
+        let img = render(code, &s, pic, &a);
+        let r = 3.0 * px as f64;
+        let mut rounded = 0;
+        each_pixel(code, &s, &a, &img, |_, _, _| {}); // same size as the plain code
+        for y in 0..img.height() {
+            for x in 0..img.width() {
+                let (got, was) = (img.pixel(x, y), before.pixel(x, y));
+                let Spot::Picture(cx, cy) = spot(code, &s, &a, x, y) else {
+                    if !matches!(spot(code, &s, &a, x, y), Spot::Edge(..)) {
+                        assert_eq!(got, was, "a dot or function module at ({x},{y})");
+                    }
+                    continue;
+                };
+                assert!(x >= qz * px && y >= qz * px);
+                // the distance into a corner's square, 0 away from the corners
+                let into = |k: u32, v: u32, from: u32, len: u32| {
+                    let v = v as f64 + (k as f64 + 0.5) / 32.0 - from as f64;
+                    (
+                        (r - v).max(v - (len as f64 - r)).max(0.0),
+                        (0.0..=len as f64).contains(&v),
+                    )
+                };
+                let inside = (0..32 * 32u32).filter(|k| {
+                    let ((dx, across), (dy, down)) =
+                        (into(k % 32, cx, *left, *w), into(k / 32, cy, *top, *h));
+                    across && down && dx * dx + dy * dy <= r * r
+                });
+                let share = inside.count() as f64 / 1024.0;
+                rounded += (share < 1.0 && was == paint) as u32;
+                for c in 0..3 {
+                    let want = s.light[c] as f64 * (1.0 - share) + paint[c] as f64 * share;
+                    assert!(
+                        (got[c] as f64 - want).abs() <= 4.0,
+                        "({x},{y}): {got:?}, not {want}"
+                    );
+                }
+            }
+        }
+        assert!(rounded > px * px / 4, "no corner in sight: {rounded}");
+    }
+}
+
+// Mono keeps its two colours at the corners, and a clear light colour leaves
+// them see-through.
+#[test]
+fn rounded_picture_corners_keep_mono_and_clear_colours() {
+    let (mut s, code) = (style(), &codes()[0]);
+    let pic = picture(20, 20, |_, _| [0, 0, 0, 255]);
+    let mut a = ArtOptions::default();
+    a.picture_corners = PictureCorners::Rounded;
+    a.color = ColorMode::Mono;
+    let last = (code.size() as u32 + s.quiet_zone) * s.module_px - 1;
+    let img = render(code, &s, &pic, &a);
+    assert_eq!(img.pixel(last, last), s.light);
+    for y in 0..img.height() {
+        for x in 0..img.width() {
+            assert!([s.dark, s.light].contains(&img.pixel(x, y)), "({x},{y})");
+        }
+    }
+    a.color = ColorMode::Color;
+    s.light = [255, 255, 255, 0];
+    assert_eq!(render(code, &s, &pic, &a).pixel(last, last)[3], 0);
 }

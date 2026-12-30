@@ -30,7 +30,7 @@ const full: Options = {
   dark: [32, 48, 64, 255],
   light: [255, 255, 255, 0],
   moduleShape: 'round',
-  finderShape: 'round',
+  finderShape: 'rounded',
   art: {
     picture: 'file:///p.png',
     fit: 'cover',
@@ -38,7 +38,9 @@ const full: Options = {
     brightness: 0.6,
     color: 'mono',
     dotRatio: 0.25,
+    pictureCorners: 'rounded',
   },
+  logo: { picture: '/logo.png', size: 0.2, corners: 'rounded' },
   limits: { maxFrames: 1 },
   repeat: 3,
 };
@@ -86,6 +88,12 @@ describe('option checks', () => {
     ['a colour without alpha', { dark: [0, 0, 0] }, 'dark'],
     ['an unknown EC level', { ecLevel: 'X' }, 'ecLevel'],
     ['an unknown shape', { moduleShape: 'circle' }, 'moduleShape'],
+    ['a corner shape for modules', { moduleShape: 'rounded' }, 'moduleShape'],
+    ['unknown picture corners', { art: { pictureCorners: 'round' } }, 'art.pictureCorners'],
+    ['a logo without a picture', { logo: { size: 0.2 } }, 'logo.picture'],
+    ['a logo that is not a file', { logo: { picture: 'logo.png' } }, 'logo.picture'],
+    ['a logo size given as a string', { logo: { picture: '/l.png', size: '20%' } }, 'logo.size'],
+    ['unknown logo corners', { logo: { picture: '/l.png', corners: 'round' } }, 'logo.corners'],
     ['an unknown art key', { art: { dot: 1 } }, 'art.dot'],
     ['a picture that is not a file', { art: { picture: 'https://x/y.png' } }, 'art.picture'],
   ];

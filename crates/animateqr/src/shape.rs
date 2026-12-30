@@ -1,4 +1,4 @@
-use crate::{ArtOptions, Code, ColorMode, ModuleShape, Style};
+use crate::{ArtOptions, Code, ColorMode, FinderShape, ModuleShape, Style};
 
 /// Modules per side of a finder pattern.
 pub(crate) const FINDER: usize = 7;
@@ -84,39 +84,112 @@ pub(crate) fn in_finder(size: usize, x: usize, y: usize) -> Option<(usize, usize
     }
 }
 
-/// A round finder pattern, outside in: each part's modules across and the
-/// radius of its corners, dark, light and dark. Rounder frames make `rxing` miss
-/// codes (docs/tuning.md).
-pub(crate) const ROUND_FINDER: [(u32, f64); 3] = [(7, 2.0), (5, 1.0), (3, 1.5)];
+/// A pattern with round corners, outside in: each part's modules across and the
+/// radius of its corners, dark, light and dark.
+pub(crate) type Parts = [(u32, f64); 3];
 
-/// The weights of the dark colour in modules that are not plain squares.
+/// The parts of a finder pattern, unless it is square. Rounder frames make
+/// `rxing` miss codes (docs/tuning.md).
+pub(crate) fn finder_parts(shape: FinderShape) -> Option<Parts> {
+    match shape {
+        FinderShape::Square => None,
+        FinderShape::Round => Some([(7, 2.0), (5, 1.0), (3, 1.5)]),
+        FinderShape::Rounded => Some([(7, 2.0), (5, 1.0), (3, 1.0)]),
+    }
+}
+
+/// Modules per side of an alignment pattern.
+pub(crate) const ALIGNMENT: usize = 5;
+
+/// The parts of an art code's alignment patterns when its finder patterns are
+/// [`FinderShape::Rounded`]; they are square with the others.
+pub(crate) fn alignment_parts(shape: FinderShape) -> Option<Parts> {
+    (shape == FinderShape::Rounded).then_some([(5, 1.5), (3, 1.0), (1, 0.5)])
+}
+
+/// The top left modules of the code's alignment patterns.
+pub(crate) fn alignment_patterns(code: &Code) -> Vec<(usize, usize)> {
+    let v = code.version() as usize;
+    if v == 1 {
+        return Vec::new();
+    }
+    // the rows and columns of their centres (ISO/IEC 18004, annex E): the first
+    // is 6, the others are evenly spaced back from the last
+    let count = v / 7 + 2;
+    let step = match v {
+        32 => 26,
+        _ => (v * 4 + count * 2 + 1) / (count * 2 - 2) * 2,
+    };
+    let last = code.size() - 7;
+    let centre = |i: usize| {
+        if i == 0 {
+            6
+        } else {
+            last - (count - 1 - i) * step
+        }
+    };
+    let all = (0..count).flat_map(|i| (0..count).map(move |j| (i, j)));
+    // none where a finder pattern is
+    all.filter(|&at| ![(0, 0), (0, count - 1), (count - 1, 0)].contains(&at))
+        .map(|(i, j)| (centre(j) - 2, centre(i) - 2))
+        .collect()
+}
+
+/// The weights of the QR colours in modules that are not plain squares.
 pub(crate) struct Rounded {
     px: usize,
     /// One dark module of a plain code: a circle as wide as the module.
     module: Option<Vec<u8>>,
     /// A whole finder pattern, drawn as one shape.
     finder: Option<Vec<u8>>,
+    alignment: Option<Alignment>,
+}
+
+/// An art code's alignment patterns when they are not square. The picture shows
+/// around them, so the light colour has weights of its own.
+struct Alignment {
+    patterns: Vec<(usize, usize)>,
+    light: Vec<u8>,
+    dark: Vec<u8>,
 }
 
 impl Rounded {
     /// For a plain code, or an art code with these options. An art code draws
-    /// its round modules as dots, and its timing and alignment patterns stay
-    /// square: round ones fail the scan tests.
-    pub(crate) fn new(style: &Style, art: Option<&ArtOptions>) -> Rounded {
+    /// its round modules as dots, and its timing patterns stay square: round
+    /// ones fail the scan tests.
+    pub(crate) fn new(code: &Code, style: &Style, art: Option<&ArtOptions>) -> Rounded {
         let px = style.module_px;
-        let round = |s: ModuleShape| s == ModuleShape::Round;
         // a two-colour art code has no mixed pixels
         let crisp = art.is_some_and(|a| a.color == ColorMode::Mono);
+        let covers = |modules: usize, parts: Parts| {
+            parts.map(|(across, corner)| {
+                let (across, corner) = ((across * px) as f64, corner * px as f64);
+                shares(modules as u32 * px, across, corner, crisp)
+            })
+        };
+        let alignment = art.and_then(|_| alignment_parts(style.finder_shape));
         Rounded {
             px: px as usize,
-            module: (art.is_none() && round(style.module_shape))
+            module: (art.is_none() && style.module_shape == ModuleShape::Round)
                 .then(|| circle_weights(px, px as f64, crisp)),
-            finder: round(style.finder_shape).then(|| {
-                let [frame, hole, eye] = ROUND_FINDER.map(|(across, corner)| {
-                    let (across, corner) = ((across * px) as f64, corner * px as f64);
-                    shares(FINDER as u32 * px, across, corner, crisp)
-                });
+            finder: finder_parts(style.finder_shape).map(|parts| {
+                let [frame, hole, eye] = covers(FINDER, parts);
                 weights((0..frame.len()).map(|i| frame[i] - hole[i] + eye[i]))
+            }),
+            alignment: alignment.map(|parts| {
+                let [frame, hole, eye] = covers(ALIGNMENT, parts);
+                let dark = |i: usize| frame[i] - hole[i] + eye[i];
+                // The dark colour goes on top and covers its share of the light
+                // one too, so the light one's share is of what it leaves.
+                let light = |i: usize| match 1.0 - dark(i) {
+                    left if left > 0.0 => ((hole[i] - eye[i]) / left).clamp(0.0, 1.0),
+                    _ => 0.0,
+                };
+                Alignment {
+                    patterns: alignment_patterns(code),
+                    light: weights((0..frame.len()).map(light)),
+                    dark: weights((0..frame.len()).map(dark)),
+                }
             }),
         }
     }
@@ -131,5 +204,59 @@ impl Rounded {
             None => return None,
         };
         mask.as_ref().map(|m| &m[start..start + px])
+    }
+
+    /// Weights of the light colour over the picture, then of the dark one over
+    /// both, along pixel row `sy` of module (`x`, `y`); `None` outside the
+    /// alignment patterns and when they are square.
+    pub(crate) fn alignment_row(&self, x: usize, y: usize, sy: usize) -> Option<(&[u8], &[u8])> {
+        let (a, px) = (self.alignment.as_ref()?, self.px);
+        let within = |v: usize, from: usize| (from..from + ALIGNMENT).contains(&v);
+        let mut patterns = a.patterns.iter();
+        let &(left, top) = patterns.find(|&&(l, t)| within(x, l) && within(y, t))?;
+        let start = (((y - top) * px + sy) * ALIGNMENT + x - left) * px;
+        Some((&a.light[start..start + px], &a.dark[start..start + px]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{EncodeOptions, ModuleRole};
+
+    // The encoder's own grid is the oracle: every place is a dark ring around a
+    // light one around a dark module, all function modules, and with the finder,
+    // timing, format and version areas they account for every function module.
+    #[test]
+    fn alignment_patterns_are_where_the_encoder_draws_them() {
+        for version in 1..=40 {
+            let e = EncodeOptions {
+                version: Some(version),
+                ..Default::default()
+            };
+            let code = Code::encode("hello", &e).unwrap();
+            let (n, patterns) = (code.size(), alignment_patterns(&code));
+            let inside = |x: usize, y: usize| {
+                let within = |v: usize, from: usize| (from..from + ALIGNMENT).contains(&v);
+                patterns
+                    .iter()
+                    .find(|&&(l, t)| within(x, l) && within(y, t))
+            };
+            for y in 0..n {
+                for x in 0..n {
+                    let function = code.role(x, y) == ModuleRole::Function;
+                    if let Some(&(l, t)) = inside(x, y) {
+                        let ring = (x - l).abs_diff(2).max((y - t).abs_diff(2));
+                        assert!(function && code.is_dark(x, y) == (ring != 1), "v{version}");
+                        continue;
+                    }
+                    let corner = |a: usize, b: usize| a < 9 && !(9..n - 8).contains(&b);
+                    let information = |a: usize, b: usize| version >= 7 && a < 6 && b >= n - 11;
+                    let other = x == 6 || y == 6 || corner(x, y) || corner(y, x);
+                    let other = other || information(x, y) || information(y, x);
+                    assert_eq!(function, other, "v{version} ({x},{y})");
+                }
+            }
+        }
     }
 }

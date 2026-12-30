@@ -5,8 +5,9 @@
 //! filled in by hand (hex colours decoded by hand in the comments), never by
 //! parsing the strings the CLI receives.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, Fit, GifOptions, Limits, ModuleShape,
-    Picture, Renderer, Style, gif_from_gif, jpeg, png, svg, svg_art,
+    ArtOptions, Code, ColorMode, EcLevel, EncodeOptions, FinderShape, Fit, GifOptions, Limits,
+    LogoOptions, ModuleShape, Picture, PictureCorners, Renderer, Style, gif_from_gif, jpeg, png,
+    svg, svg_art, svg_logo,
 };
 use assert_cmd::Command;
 use std::collections::HashMap;
@@ -17,6 +18,7 @@ const TEXT: &str = "hello";
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Basic,
+    Logo,
     Art,
     Video,
 }
@@ -26,6 +28,7 @@ struct Expect {
     enc: EncodeOptions,
     style: Style,
     art: ArtOptions,
+    logo: LogoOptions,
     /// The CLI's documented default (`--help` shows `[default: 90]`).
     jpeg_quality: u8,
 }
@@ -49,9 +52,13 @@ fn case(
     set: impl FnOnce(&mut Expect),
 ) -> Case {
     let mut expect = Expect {
-        enc: EncodeOptions::default(),
+        enc: match mode {
+            Mode::Logo => EncodeOptions::for_logo(),
+            _ => EncodeOptions::default(),
+        },
         style: Style::default(),
         art: ArtOptions::default(),
+        logo: LogoOptions::default(),
         jpeg_quality: 90,
     };
     set(&mut expect);
@@ -125,6 +132,57 @@ fn cases() -> Vec<Case> {
             &["--quiet-zone", "9"],
             Some("basic_png"),
             |e| e.style.quiet_zone = 9,
+        ),
+        case(
+            "no_margin",
+            Basic,
+            "png",
+            &["--quiet-zone", "0"],
+            Some("basic_png"),
+            |e| e.style.quiet_zone = 0,
+        ),
+        case("logo_png", Logo, "png", &[], Some("basic_png"), none),
+        case("logo_svg", Logo, "svg", &[], Some("basic_svg"), none),
+        case("logo_jpg", Logo, "jpg", &[], Some("basic_jpg"), none),
+        case(
+            "logo_size",
+            Logo,
+            "png",
+            &["--size", "0.18"],
+            Some("logo_png"),
+            |e| e.logo.size = 0.18,
+        ),
+        case(
+            "logo_corners",
+            Logo,
+            "svg",
+            &["--corners", "rounded"],
+            Some("logo_svg"),
+            |e| e.logo.corners = PictureCorners::Rounded,
+        ),
+        case(
+            "logo_style",
+            Logo,
+            "png",
+            &[
+                "--size",
+                "0.2",
+                "--ec",
+                "Q",
+                "--qr-version",
+                "5",
+                "--module-shape",
+                "round",
+                "--finder-shape",
+                "rounded",
+            ],
+            Some("logo_png"),
+            |e| {
+                (e.enc.ec_level, e.enc.version) = (EcLevel::Q, Some(5));
+                e.logo.size = 0.2;
+                (e.style.module_shape, e.style.finder_shape) =
+                    (ModuleShape::Round, FinderShape::Rounded);
+            },
         ),
         // 0x20 = 32, 0x30 = 48, 0x40 = 64; six digits mean opaque
         case(
@@ -242,7 +300,26 @@ fn cases() -> Vec<Case> {
             "png",
             &["--finder-shape", "round"],
             Some("basic_png"),
-            |e| e.style.finder_shape = ModuleShape::Round,
+            |e| e.style.finder_shape = FinderShape::Round,
+        ),
+        case(
+            "art_finder_shape_rounded",
+            Art,
+            "png",
+            &["--finder-shape", "rounded"],
+            Some("art_png"),
+            |e| e.style.finder_shape = FinderShape::Rounded,
+        ),
+        case(
+            "art_picture_corners",
+            Art,
+            "png",
+            &["--fit", "cover", "--picture-corners", "rounded"],
+            Some("art_fit"),
+            |e| {
+                e.art.fit = Fit::Cover;
+                e.art.picture_corners = PictureCorners::Rounded;
+            },
         ),
         case(
             "art_module_shape",
@@ -363,9 +440,11 @@ fn core_bytes(c: &Case, picture: &[u8], gif: &[u8]) -> Vec<u8> {
     if c.mode == Mode::Video {
         return gif_from_gif(&r, &code, &e.style, &e.art, gif, &GifOptions::default()).unwrap();
     }
-    let pic = (c.mode == Mode::Art).then(|| Picture::decode(picture, &Limits::default()).unwrap());
+    let pic =
+        (c.mode != Mode::Basic).then(|| Picture::decode(picture, &Limits::default()).unwrap());
     if c.ext == "svg" {
         return match &pic {
+            Some(p) if c.mode == Mode::Logo => svg_logo(&code, &e.style, p, &e.logo),
             Some(p) => svg_art(&code, &e.style, p, &e.art),
             None => svg(&code, &e.style),
         }
@@ -373,6 +452,7 @@ fn core_bytes(c: &Case, picture: &[u8], gif: &[u8]) -> Vec<u8> {
         .into_bytes();
     }
     let img = match &pic {
+        Some(p) if c.mode == Mode::Logo => r.render_logo(&code, &e.style, p, &e.logo),
         Some(p) => r.render_art(&code, &e.style, p, &e.art),
         None => r.render(&code, &e.style),
     }
@@ -401,6 +481,7 @@ fn cli_outputs() -> &'static HashMap<&'static str, Vec<u8>> {
                     let mut cmd = Command::cargo_bin("animateqr").unwrap();
                     match c.mode {
                         Mode::Basic => cmd.arg("basic"),
+                        Mode::Logo => cmd.arg("logo").arg("--picture").arg(&picture),
                         Mode::Art => cmd.arg("art").arg("--picture").arg(&picture),
                         Mode::Video => cmd.arg("video").arg("--gif").arg(&gif),
                     };

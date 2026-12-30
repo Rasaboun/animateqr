@@ -11,7 +11,8 @@ export type Options = {
   version?: number;
   /** Pixels per module, 4 to 32 (art codes need at least 8). */
   modulePx?: number;
-  /** Margin in modules, 4 to 16. */
+  /** Margin in modules, 0 to 16 (default 4). With less than 4, put the code on a plain light
+   * background. */
   quietZone?: number;
   dark?: Rgba;
   light?: Rgba;
@@ -19,8 +20,10 @@ export type Options = {
    * than a square one of the same width, so give it a larger dotRatio: 0.62 covers what a square
    * dot does at 0.55. */
   moduleShape?: 'square' | 'round';
-  /** Shape of the three finder patterns in the corners (default 'square'). */
-  finderShape?: 'square' | 'round';
+  /** Shape of the three finder patterns in the corners (default 'square'): 'round' has a disc in
+   * the middle, 'rounded' a square with round corners. 'rounded' also shapes an art code's small
+   * alignment patterns. */
+  finderShape?: 'square' | 'round' | 'rounded';
   art?: {
     /** The picture to blend in, as a file:// URI or an absolute path. */
     picture?: string;
@@ -33,6 +36,18 @@ export type Options = {
     /** Dot width as a share of the module, 0.2 to 1.0 (default 0.55). Smaller shows more of
      * the picture; larger scans when small or blurred. */
     dotRatio?: number;
+    /** Shape of the picture's corners (default 'square'). */
+    pictureCorners?: 'square' | 'rounded';
+  };
+  /** A logo in the middle, whole and unblended. The code then has ecLevel 'H' unless you set
+   * another. Not for GIFs, nor with art.picture. */
+  logo?: {
+    /** The logo, as a file:// URI or an absolute path. */
+    picture: string;
+    /** Side of the square it is fitted into, as a share of the code's: 0.1 to 0.3 (default 0.25). */
+    size?: number;
+    /** Shape of its corners (default 'square'). */
+    corners?: 'square' | 'rounded';
   };
   /** Size limits for untrusted pictures and GIFs. */
   limits?: { maxWidth?: number; maxHeight?: number; maxFrames?: number; maxTotalPixels?: number };
@@ -54,7 +69,8 @@ export type ErrorCode =
   | 'EncodeFailed';
 
 /**
- * Draws a code as PNG or JPEG, with a picture blended in when `options.art.picture` is set.
+ * Draws a code as PNG or JPEG, with a picture blended in when `options.art.picture` is set, or a
+ * logo in the middle when `options.logo` is.
  * Resolves to the file:// URI of a new file in the app's cache directory.
  */
 export async function generate(text: string, options?: Options, format: Format = 'png'): Promise<string> {

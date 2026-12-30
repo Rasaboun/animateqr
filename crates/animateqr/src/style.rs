@@ -2,15 +2,28 @@ use crate::image::{Rgba, luma};
 use crate::shape::circle_weights;
 use crate::{Error, Result};
 
-/// Shape of a code's modules or finder patterns.
+/// Shape of a code's modules.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ModuleShape {
     #[default]
     Square,
     /// Modules are circles as wide as the square would be, so they cover about
-    /// a fifth less. For finder patterns see [`Style::finder_shape`].
+    /// a fifth less.
     Round,
+}
+
+/// Shape of a code's three finder patterns.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum FinderShape {
+    #[default]
+    Square,
+    /// A frame with round corners around a disc.
+    Round,
+    /// The same frame around a square with round corners. In art codes the
+    /// alignment patterns are drawn the same way.
+    Rounded,
 }
 
 /// How a code is drawn: colours, shapes, module size in pixels, white margin.
@@ -27,11 +40,12 @@ pub struct Style {
     pub light: Rgba,
     /// Pixels per module side, 4..=32.
     pub module_px: u32,
-    /// Margin in modules, 4..=16 (the QR standard asks for at least 4).
+    /// Margin in modules, 0..=16, default 4, which is what the QR standard asks
+    /// for. With less, whatever is around the code must be as plain and light
+    /// as the margin would be, or readers miss it.
     pub quiet_zone: u32,
     /// Shape of the modules: every one outside the finder patterns in a plain
-    /// code, and the dots of an art code, whose timing and alignment patterns
-    /// stay square.
+    /// code, and the dots of an art code, whose timing patterns stay square.
     ///
     /// A round dot is [`ArtOptions::dot_ratio`] of the module across. It covers
     /// less than a square one of the same width, so give it a larger ratio:
@@ -39,10 +53,10 @@ pub struct Style {
     /// stress tests at every module size from 0.6 in colour and 0.7 in mono;
     /// the default 0.55 fails them at 9 to 11 px.
     pub module_shape: ModuleShape,
-    /// Shape of the three finder patterns in the corners. Round ones have a
-    /// round centre in a frame with round corners. Phone readers and ZXing find
-    /// them by their centre; a few decoders need the frame's square corners.
-    pub finder_shape: ModuleShape,
+    /// Shape of the three finder patterns in the corners. Phone readers and
+    /// ZXing find them by their centre; a few decoders need the square corners
+    /// of the frame, which only [`FinderShape::Square`] has.
+    pub finder_shape: FinderShape,
 }
 
 impl Default for Style {
@@ -53,7 +67,7 @@ impl Default for Style {
             module_px: 8,
             quiet_zone: 4,
             module_shape: ModuleShape::Square,
-            finder_shape: ModuleShape::Square,
+            finder_shape: FinderShape::Square,
         }
     }
 }
@@ -74,8 +88,8 @@ impl Style {
         if !(4..=MAX_MODULE_PX).contains(&self.module_px) {
             return Err(Error::InvalidOption("module_px must be 4..=32"));
         }
-        if !(4..=MAX_QUIET_ZONE).contains(&self.quiet_zone) {
-            return Err(Error::InvalidOption("quiet_zone must be 4..=16"));
+        if self.quiet_zone > MAX_QUIET_ZONE {
+            return Err(Error::InvalidOption("quiet_zone must be 0..=16"));
         }
         // compare the colours as they look over white, so a see-through
         // dark colour is refused while a transparent background is fine
@@ -130,6 +144,52 @@ pub enum ColorMode {
     Mono,
 }
 
+/// Shape of the corners of an art code's picture, or of a logo.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PictureCorners {
+    #[default]
+    Square,
+    /// Rounded, showing the light colour outside: by 3 modules in an art code,
+    /// whose dots stay there.
+    Rounded,
+}
+
+/// How a logo is placed in the middle of a plain code.
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub struct LogoOptions {
+    /// Side of the square the logo is fitted into, whole, as a share of the
+    /// code's: 0.1..=0.3, default 0.25. It is rounded down to an odd number of
+    /// modules, so that the logo is centred on the code's grid.
+    ///
+    /// The logo and a margin of one module cover data that error correction must
+    /// make up for. A logo that covers too much for the code's level is refused
+    /// (docs/tuning.md); level H takes every size from version 3 up.
+    pub size: f32,
+    /// Shape of the logo's corners. Rounded ones have a radius of a fifth of its
+    /// shorter side.
+    pub corners: PictureCorners,
+}
+
+impl Default for LogoOptions {
+    fn default() -> Self {
+        LogoOptions {
+            size: 0.25,
+            corners: PictureCorners::Square,
+        }
+    }
+}
+
+impl LogoOptions {
+    pub(crate) fn validate(&self) -> Result<()> {
+        if !(0.1..=0.3).contains(&self.size) {
+            return Err(Error::InvalidOption("logo size must be 0.1..=0.3"));
+        }
+        Ok(())
+    }
+}
+
 /// How a picture is blended into an art code.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
@@ -158,6 +218,9 @@ pub struct ArtOptions {
     /// ratios fail them at some sizes (0.5 at 9 and 10 px), so run `check()` on
     /// codes drawn with less than 0.55 (see `docs/tuning.md`).
     pub dot_ratio: f32,
+    /// Shape of the picture's corners. Under [`Fit::Cover`], or with a square
+    /// picture, only the one without a finder pattern shows.
+    pub picture_corners: PictureCorners,
 }
 
 impl Default for ArtOptions {
@@ -168,6 +231,7 @@ impl Default for ArtOptions {
             brightness: 1.0,
             color: ColorMode::Color,
             dot_ratio: 0.55,
+            picture_corners: PictureCorners::Square,
         }
     }
 }

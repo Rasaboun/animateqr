@@ -161,6 +161,17 @@ fn style_for(code: &Code, module_px: u32, quiet_zone: u32, (dark, light): (Rgba,
     style
 }
 
+/// `grey` with `by` pixels of `light` around it.
+fn framed(grey: &[u8], w: u32, h: u32, by: u32, light: u8) -> (Vec<u8>, u32, u32) {
+    let (fw, fh, by) = (w + 2 * by, h + 2 * by, by as usize);
+    let mut out = vec![light; (fw * fh) as usize];
+    for (y, row) in grey.chunks(w as usize).enumerate() {
+        let at = (y + by) * fw as usize + by;
+        out[at..at + row.len()].copy_from_slice(row);
+    }
+    (out, fw, fh)
+}
+
 /// Encodes, writes and reads back one case; both decoders must return `text`.
 fn round_trip(
     text: &str,
@@ -180,6 +191,16 @@ fn round_trip(
     let g = match setting {
         Setting::OnWhite => grey(&img),
         Setting::LightCode => grey_over(&img, 0).iter().map(|v| 255 - v).collect(),
+    };
+    // A code without a margin is meant for a plain light surface, and rxing
+    // needs a module of it when the dark colour is not black (docs/tuning.md).
+    let (g, w, h) = match (quiet_zone, setting) {
+        (0, Setting::OnWhite) => {
+            let light = image::RgbaImage::from_pixel(1, 1, image::Rgba(light));
+            framed(&g, w, h, style.module_px, grey(&light)[0])
+        }
+        (0, Setting::LightCode) => framed(&g, w, h, style.module_px, 255),
+        _ => (g, w, h),
     };
     let by_rqrr = read_rqrr(&g, w as usize, h as usize);
     let by_rxing = read_rxing(g, w, h);
@@ -218,7 +239,7 @@ proptest! {
         text in texts(),
         ec in levels(),
         module_px in 4u32..=32,
-        quiet_zone in 4u32..=16,
+        quiet_zone in 0u32..=16,
         colours in colours(MIN_RATIO),
         jpeg_quality in 75u8..=100,
     ) {
@@ -238,7 +259,7 @@ proptest! {
         text in texts(),
         ec in levels(),
         module_px in 4u32..=32,
-        quiet_zone in 4u32..=16,
+        quiet_zone in 0u32..=16,
         colours in colours(0.0),
         jpeg_quality in 75u8..=100,
     ) {
@@ -276,7 +297,7 @@ proptest! {
         text in texts(),
         ec in levels(),
         module_px in 4u32..=32,
-        quiet_zone in 4u32..=16,
+        quiet_zone in 0u32..=16,
         colours in light_code_colours(),
     ) {
         let mut o = EncodeOptions::default();

@@ -371,6 +371,19 @@ pub(crate) fn fit_over(src: &Image, side: u32, fit: Fit, background: Rgba) -> Im
     fit_into(src, side, fit, background, &mut Vec::new(), Vec::new())
 }
 
+/// Where a `size` picture lands in the `side` × `side` square: left, top, width
+/// and height. Cover fills it; Contain centres the whole picture.
+pub(crate) fn fitted(size: (u32, u32), side: u32, fit: Fit) -> (u32, u32, u32, u32) {
+    let (w, h, side64) = (size.0 as u64, size.1 as u64, side as u64);
+    let scaled = |other: u64, by: u64| ((other * side64 + by / 2) / by).max(1) as u32;
+    let (nw, nh) = match fit {
+        Fit::Cover => (side, side),
+        Fit::Contain if w >= h => (side, scaled(h, w)),
+        Fit::Contain => (scaled(w, h), side),
+    };
+    ((side - nw) / 2, (side - nh) / 2, nw, nh)
+}
+
 /// Fits `src`, laid over `background`, into a `side` × `side` square: the
 /// same result as compositing a full copy and then fitting it, without the
 /// copy. Cover reads the centred square in place; Contain pads with
@@ -389,19 +402,12 @@ pub(crate) fn fit_into(
         let square = Source::new(src, x0, y0, n, n, background);
         return resize_into(&square, side, side, spare, out);
     }
-    let (w, h) = (src.width() as u64, src.height() as u64);
-    let side64 = side as u64;
-    let scaled = |other: u64, by: u64| ((other * side64 + by / 2) / by).max(1);
-    let (nw, nh) = if w >= h {
-        (side64, scaled(h, w))
-    } else {
-        (scaled(w, h), side64)
-    };
+    let (ox, oy, nw, nh) = fitted((src.width(), src.height()), side, fit);
     let whole = Source::new(src, 0, 0, src.width(), src.height(), background);
-    let horizontal = if nw == w {
+    let horizontal = if nw == src.width() {
         to_image(&whole, std::mem::take(spare))
     } else {
-        resample_x(&whole, nw as u32, std::mem::take(spare))
+        resample_x(&whole, nw, std::mem::take(spare))
     };
     let mut out = out;
     out.clear();
@@ -409,9 +415,8 @@ pub(crate) fn fit_into(
     out.as_chunks_mut::<4>().0.fill(background);
     // The y pass lands straight in the padded square. When the height
     // already fits it runs at the same length, which is an exact copy.
-    let (ox, oy) = ((side64 - nw) / 2, (side64 - nh) / 2);
     let at = (oy as usize * side as usize + ox as usize) * 4;
-    resample_y(&horizontal, nh as u32, &mut out, at, side as usize * 4);
+    resample_y(&horizontal, nh, &mut out, at, side as usize * 4);
     *spare = horizontal.into_pixels();
     image(side, side, out)
 }

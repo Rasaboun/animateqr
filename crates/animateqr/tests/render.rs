@@ -39,10 +39,9 @@ fn custom_style_is_used() {
 
 #[test]
 fn rejects_bad_style() {
-    let bad: [fn(&mut Style); 6] = [
+    let bad: [fn(&mut Style); 5] = [
         |s| s.module_px = 3,
         |s| s.module_px = 33,
-        |s| s.quiet_zone = 3,
         |s| s.quiet_zone = 17,
         |s| s.light = s.dark,
         |s| std::mem::swap(&mut s.dark, &mut s.light),

@@ -70,6 +70,7 @@ export async function runSelfTest(lib: typeof Lib, host: Host): Promise<SelfTest
     ['version_3', () => png({ version: 3 })],
     ['module_px_5', () => png({ modulePx: 5 })],
     ['quiet_zone_9', () => png({ quietZone: 9 })],
+    ['quiet_zone_0', () => png({ quietZone: 0 })],
     ['dark', () => png({ dark: [32, 48, 64, 255] })],
     ['light', () => png({ light: [255, 255, 255, 0] })],
     ['module_shape', () => png({ moduleShape: 'round' })],
@@ -81,8 +82,12 @@ export async function runSelfTest(lib: typeof Lib, host: Host): Promise<SelfTest
     ['art_color_mono', () => png(art({ color: 'mono' }))],
     ['art_dot_ratio', () => png(art({ dotRatio: 0.25 }))],
     ['art_module_shape', () => png({ ...art({}), moduleShape: 'round' })],
+    ['art_finder_shape_rounded', () => png({ ...art({}), version: 3, finderShape: 'rounded' })],
+    ['art_picture_corners', () => png(art({ fit: 'cover', pictureCorners: 'rounded' }))],
     ['art_jpeg', () => lib.generate('hello', art({}), { jpeg: 75 })],
     ['art_svg', async () => svgFile('art_svg', await lib.generateSvg('hello', art({})))],
+    ['logo_png', () => png({ logo: { picture, size: 0.3, corners: 'rounded' } })],
+    ['logo_svg', async () => svgFile('logo_svg', await lib.generateSvg('hello', { logo: { picture } }))],
     ['gif_from_gif', () => lib.generateGif('hello', {}, gif)],
     ['gif_from_gif_mono', () => lib.generateGif('hello', { art: { color: 'mono' } }, gif)],
   ];
@@ -111,6 +116,9 @@ export async function runSelfTest(lib: typeof Lib, host: Host): Promise<SelfTest
   await run('jpeg_quality_0', () => expectCode(lib.generate('hello', {}, { jpeg: 0 }), 'InvalidOption'));
   await run('max_frames', () =>
     expectCode(lib.generateGif('hello', { limits: { maxFrames: 1 } }, gif), 'LimitExceeded')
+  );
+  await run('logo_for_gif', () =>
+    expectCode(lib.generateGif('hello', { logo: { picture } }, gif), 'InvalidOption', 'logo')
   );
   await run('missing_picture', () =>
     expectCode(png({ art: { picture: 'file:///nonexistent/x.png' } }), 'UnreadableImage')

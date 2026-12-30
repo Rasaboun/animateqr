@@ -82,12 +82,12 @@ GIF is drawn.
 | `generateGif(text, options, gif)` | the `file://` URI of an animated GIF, from the GIF at `gif` |
 | `check(image, expectedText)` | `{ passed, decodedText, lowContrast }` |
 
-- **Files in:** `art.picture`, `gif` and `image` are `file://` URIs or absolute paths. Copy
+- **Files in:** `art.picture`, `logo.picture`, `gif` and `image` are `file://` URIs or absolute paths. Copy
   anything else (`content://`, `ph://`, a download) to a file first.
 - **Files out:** new files named `animateqr-<uuid>.png|jpg|gif` in the app's cache directory,
   which the system may clear. Move the ones you keep.
 - **Options:** the same as the `animateqr` npm package (`ecLevel`, `version`, `modulePx`,
-  `quietZone`, `dark`, `light`, `moduleShape`, `finderShape`, `art`, `limits`, `repeat`), with colours as `[r, g, b, a]`. Each
+  `quietZone`, `dark`, `light`, `moduleShape`, `finderShape`, `art`, `logo`, `limits`, `repeat`), with colours as `[r, g, b, a]`. Each
   one left out uses the library default. See the
   [library README](https://github.com/Rasaboun/animateqr#readme) for what they do, and
   [Dot size](https://github.com/Rasaboun/animateqr#dot-size) for `art.dotRatio`.

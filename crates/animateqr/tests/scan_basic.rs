@@ -1,5 +1,7 @@
 mod common;
-use animateqr::{Code, EcLevel, EncodeOptions, Image, ModuleShape, Renderer, Rgba, Style, check};
+use animateqr::{
+    Code, EcLevel, EncodeOptions, FinderShape, Image, ModuleShape, Renderer, Rgba, Style, check,
+};
 
 fn render(text: &str, ec: EcLevel) -> Image {
     let mut o = EncodeOptions::default();
@@ -287,7 +289,7 @@ fn check_reads_light_picture_codes() {
 // and alone, from the smallest code to the largest.
 #[test]
 fn round_plain_codes_scan() {
-    use animateqr::ModuleShape::{Round, Square};
+    use animateqr::{FinderShape as Finder, ModuleShape as Module};
     let sizes = (4..=12).chain([16, 24, 32]).map(|px| (1, px));
     let versions = [2, 5, 7, 10]
         .map(|v| (v, 8))
@@ -295,7 +297,13 @@ fn round_plain_codes_scan() {
         .chain([(20, 4), (40, 4)]);
     let cases: Vec<(u8, u32)> = sizes.chain(versions).collect();
     std::thread::scope(|t| {
-        for shapes in [(Round, Square), (Square, Round), (Round, Round)] {
+        for shapes in [
+            (Module::Round, Finder::Square),
+            (Module::Square, Finder::Round),
+            (Module::Round, Finder::Round),
+            (Module::Square, Finder::Rounded),
+            (Module::Round, Finder::Rounded),
+        ] {
             let cases = &cases;
             t.spawn(move || {
                 for &(version, px) in cases {
@@ -306,7 +314,7 @@ fn round_plain_codes_scan() {
                     s.module_px = px;
                     let code = Code::encode("hello", &e).unwrap();
                     let img = Renderer::cpu().render(&code, &s).unwrap();
-                    let failures = if shapes.1 == Round {
+                    let failures = if shapes.1 != Finder::Square {
                         common::round_scan_failures(&img, "hello")
                     } else {
                         common::scan_failures(&img, "hello")
@@ -337,16 +345,19 @@ fn check_judges_round_finders_like_square_ones() {
         ([59, 130, 246, 255], [255; 4]), // under 2.5 times: refused
     ];
     for (i, (dark, light)) in pairs.into_iter().enumerate() {
-        let report = |shape: ModuleShape| {
+        let report = |module: ModuleShape, finder: FinderShape| {
             let mut s = Style::default();
             (s.dark, s.light) = (dark, light);
-            (s.module_shape, s.finder_shape) = (shape, shape);
+            (s.module_shape, s.finder_shape) = (module, finder);
             let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
             check(&Renderer::cpu().render(&code, &s).unwrap(), "hello")
         };
-        let (square, round) = (report(ModuleShape::Square), report(ModuleShape::Round));
+        let square = report(ModuleShape::Square, FinderShape::Square);
         assert_eq!(square.passed, i != 6, "{dark:?} on {light:?}");
-        assert_eq!(round, square, "{dark:?} on {light:?}");
+        for finder in [FinderShape::Round, FinderShape::Rounded] {
+            let round = report(ModuleShape::Round, finder);
+            assert_eq!(round, square, "{finder:?}, {dark:?} on {light:?}");
+        }
     }
 }
 
@@ -354,7 +365,7 @@ fn check_judges_round_finders_like_square_ones() {
 #[test]
 fn check_fails_damaged_codes_with_round_finders() {
     let mut s = Style::default();
-    s.finder_shape = ModuleShape::Round;
+    s.finder_shape = FinderShape::Round;
     let code = Code::encode("hello", &EncodeOptions::default()).unwrap();
     let good = Renderer::cpu().render(&code, &s).unwrap();
     assert!(check(&good, "hello").passed);
