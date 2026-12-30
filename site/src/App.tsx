@@ -137,7 +137,7 @@ export default function App() {
     () => toOptions(settings, picture),
     // format, loop, fps and length don't change the still code
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [settings.look, settings.dark, settings.light, settings.clear, settings.size, settings.dotRatio, settings.moduleShape, settings.finderShape, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
+    [settings.look, settings.dark, settings.light, settings.clear, settings.size, settings.dotRatio, settings.moduleShape, settings.finderShape, settings.pictureCorners, settings.logoSize, settings.contrast, settings.brightness, settings.mono, settings.ec, settings.quietZone, settings.fit, picture],
   );
 
   // the first code after an empty field rises with the wave
@@ -311,14 +311,15 @@ export default function App() {
       try {
         const m = await readMedia(file);
         setMedia(m);
-        set({ look: m.kind === "image" ? "picture" : "animated" });
+        // a logo stays one when its picture is replaced
+        setSettings((s) => (s.look === "logo" ? s : { ...s, look: m.kind === "image" ? "picture" : "animated" }));
         waveToken.current++;
         focusComposer();
       } catch (e) {
         say({ text: e instanceof MediaError ? e.message : friendly(e) });
       }
     },
-    [set, say],
+    [say],
   );
 
   useEffect(() => {
@@ -364,6 +365,7 @@ export default function App() {
       const safe = defaultDots(settings.moduleShape, true);
       set({ dotRatio: animatedMedia && ratio < safe ? safe : step });
     }
+    if (fix === "logo") set({ logoSize: Math.max(0.1, Math.round((settings.logoSize - 0.05) * 100) / 100) });
     if (fix === "ec") set({ ec: settings.ec === "" || settings.ec === "L" ? "M" : settings.ec === "M" ? "Q" : "H" });
     // a white code needs a darker colour on a solid background
     if (fix === "solid") set({ clear: false, ...(isLightCode(settings) ? { dark: defaultSettings.dark } : {}) });

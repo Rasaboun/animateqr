@@ -13,7 +13,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { useKeyboardUp } from "../lib/keyboard";
 import { type Content, type Security, describe, locationProblem } from "../lib/content";
 import type { Media } from "../lib/media";
-import { type Ec, type Format, type Look, type ScanResult, type Settings, type Shape, type Size, downloadFormat, effectiveDots, effectiveSize, fileSize, gifBudget, isClear, isLightCode, presets, scanStatus, shadeFix, sizeLabel, sizePx } from "../lib/settings";
+import { type Ec, type Format, type Look, type ScanResult, type Settings, type Size, downloadFormat, effectiveDots, effectiveSize, fileSize, gifBudget, isBlended, isClear, isLightCode, presets, scanStatus, shadeFix, sizeLabel, sizePx } from "../lib/settings";
 import { ContentChip, Segmented, Slider, Toggle, fold, spring, swap, unfold, unfoldReduced } from "./Controls";
 import { PhotoPlus } from "./Landing";
 import { QrImage } from "./QrImage";
@@ -28,7 +28,7 @@ export type Shown = {
   wave: boolean;
 };
 export type GifState = { phase: "idle" | "waiting" | "building" | "fitting" | "ready" | "error"; done: number; total: number };
-export type Fix = "dots" | "contrast" | "ec" | "shade" | "solid";
+export type Fix = "dots" | "contrast" | "ec" | "shade" | "solid" | "logo";
 
 type Props = {
   content: Content;
@@ -77,7 +77,7 @@ export function Stage(p: Props) {
   return (
     <div className="stage-code" data-animated={isAnimated(p) || undefined}>
       {/* a clear code sits on a checkerboard: light under a dark code, dark under a light one */}
-      <div className="sheet" data-clear={isClear(p.settings) ? (isLightCode(p.settings) ? "dark" : "light") : undefined}>
+      <div className="sheet" data-bare={p.settings.quietZone < 2 || undefined} data-clear={isClear(p.settings) ? (isLightCode(p.settings) ? "dark" : "light") : undefined}>
         {/* while the first code is made the sheet stays blank: its pixels arrive on their own */}
         {s && p.text !== null ? (
           <QrImage src={s.url} modulePx={s.modulePx} wave={s.wave} alt={describe(p.content)} className="sheet-qr" />
@@ -230,7 +230,7 @@ export function Tools(p: Props & { open: boolean; covered: boolean }) {
             label="Look"
             value={s.look}
             onChange={(look) => set({ look })}
-            options={(["plain", "picture", "animated"] as Look[]).map((v) => ({ value: v, label: { plain: "Plain", picture: "Picture", animated: "Animated" }[v] }))}
+            options={(["plain", "logo", "picture", "animated"] as Look[]).map((v) => ({ value: v, label: { plain: "Plain", logo: "Logo", picture: "Picture", animated: "Animated" }[v] }))}
           />
         </Tool>
         <Tool label="Colour">
@@ -255,7 +255,21 @@ export function Tools(p: Props & { open: boolean; covered: boolean }) {
             </div>
           </div>
         </Tool>
-        {s.look !== "plain" && (
+        {s.look === "logo" && (
+          <Tool label="Logo size" className="tool-slider">
+            <Slider
+              hideLabel
+              label="Logo size"
+              value={s.logoSize}
+              min={0.1}
+              max={0.3}
+              step={0.01}
+              onChange={(logoSize) => set({ logoSize })}
+              format={(v) => `${Math.round(v * 100)}%`}
+            />
+          </Tool>
+        )}
+        {isBlended(s) && (
           <Tool label="Dots" className="tool-slider">
             <Slider
               hideLabel
@@ -356,12 +370,14 @@ export function Dock(p: Props) {
   );
 }
 
+const square = { value: "square" as const, label: "Square" };
+
 function More(p: Props) {
   const { settings: s, set } = p;
   const moving = !!p.media && p.media.kind !== "image";
   const note =
-    moving && s.look === "picture"
-      ? "Picture uses its first frame. Choose Animated to make it move."
+    moving && (s.look === "picture" || s.look === "logo")
+      ? `${s.look === "logo" ? "Logo" : "Picture"} uses its first frame. Choose Animated to make it move.`
       : !moving && p.media && s.look === "animated"
         ? "A still picture doesn't move, so this makes a Picture code."
         : null;
@@ -370,23 +386,43 @@ function More(p: Props) {
       {p.media && (
         <Option label={p.media.name} help={note ?? undefined}>
           <div className="picture-actions">
-            <Segmented<Settings["fit"]>
-              small
-              label="Fit"
-              value={s.fit}
-              onChange={(fit) => set({ fit })}
-              options={[
-                { value: "cover", label: "Fill" },
-                { value: "contain", label: "Fit" },
-              ]}
-            />
+            {isBlended(s) && (
+              <Segmented<Settings["fit"]>
+                small
+                label="Fit"
+                value={s.fit}
+                onChange={(fit) => set({ fit })}
+                options={[
+                  { value: "cover", label: "Fill" },
+                  { value: "contain", label: "Fit" },
+                ]}
+              />
+            )}
             <Button label="Remove" variant="ghost" size="sm" onClick={p.onRemoveMedia} />
           </div>
         </Option>
       )}
-      <ShapeOption label="Dot shape" value={s.moduleShape} onChange={(moduleShape) => set({ moduleShape })} />
-      <ShapeOption label="Corner shape" value={s.finderShape} onChange={(finderShape) => set({ finderShape })} />
+      <ShapeOption
+        label="Dot shape"
+        value={s.moduleShape}
+        onChange={(moduleShape) => set({ moduleShape })}
+        options={[square, { value: "round", label: "Round" }]}
+      />
+      <ShapeOption
+        label="Corner shape"
+        value={s.finderShape}
+        onChange={(finderShape) => set({ finderShape })}
+        options={[square, { value: "rounded", label: "Rounded" }, { value: "round", label: "Round" }]}
+      />
       {s.look !== "plain" && (
+        <ShapeOption
+          label={s.look === "logo" ? "Logo corners" : "Picture corners"}
+          value={s.pictureCorners}
+          onChange={(pictureCorners) => set({ pictureCorners })}
+          options={[square, { value: "rounded", label: "Rounded" }]}
+        />
+      )}
+      {isBlended(s) && (
         <>
           <Slider label="Picture contrast" value={s.contrast} min={0} max={2} step={0.05} onChange={(contrast) => set({ contrast })} format={(v) => v.toFixed(2)} />
           <Slider label="Picture brightness" value={s.brightness} min={0} max={2} step={0.05} onChange={(brightness) => set({ brightness })} format={(v) => v.toFixed(2)} />
@@ -399,7 +435,7 @@ function More(p: Props) {
         </>
       )}
       <Background {...p} />
-      <Option label="Error correction" help={ecHelp[s.ec]}>
+      <Option label="Error correction" help={s.look === "logo" && s.ec === "" ? "H, to make up for what the logo covers" : ecHelp[s.ec]}>
         <Segmented<Ec | "auto">
           small
           label="Error correction"
@@ -414,7 +450,12 @@ function More(p: Props) {
           ]}
         />
       </Option>
-      <Slider label="Margin" value={s.quietZone} min={4} max={16} step={1} onChange={(quietZone) => set({ quietZone })} format={(v) => `${v} squares`} />
+      <Slider label="Margin" value={s.quietZone} min={0} max={16} step={1} onChange={(quietZone) => set({ quietZone })} format={(v) => (v === 0 ? "None" : v === 1 ? "1 square" : `${v} squares`)} />
+      {s.quietZone < 4 && (
+        <Text type="supporting" color="secondary">
+          {isLightCode(s) ? "Put it on a plain dark surface: scanners need clear space around a code." : "Put it on a plain light surface: scanners need clear space around a code."}
+        </Text>
+      )}
       {s.look === "animated" && (
         <>
           <Option label="Loop">
@@ -473,7 +514,7 @@ function Background(p: Props) {
         ]}
       />
       {/* white picture codes read reliably on iPhones only, so they aren't offered; a plain one reads on Android too */}
-      {s.clear && (s.look === "plain" || light) && (
+      {s.clear && (s.look !== "picture" || light) && (
         <Button
           label={light ? "Dark code, for light surfaces" : "White code, for dark pictures"}
           variant="secondary"
@@ -497,12 +538,15 @@ function ScanBadge({ report, checking, settings, onFix }: { report: ScanResult |
         : "solid"
       : report?.lowContrast
         ? "contrast"
-        : settings.look !== "plain" && effectiveDots(settings) < 1
-          ? "dots"
-          : "ec";
+        : settings.look === "logo" && settings.logoSize > 0.1
+          ? "logo"
+          : isBlended(settings) && effectiveDots(settings) < 1
+            ? "dots"
+            : "ec";
   const fixLabel = {
     contrast: "Use more contrast",
     dots: "Use bigger dots",
+    logo: "Use a smaller logo",
     ec: "Use stronger error correction",
     shade: isLightCode(settings) ? "Darken the picture" : "Brighten the picture",
     solid: "Use a solid background",
@@ -551,19 +595,17 @@ function VideoLength(p: Props & { duration: number }) {
   );
 }
 
-function ShapeOption({ label, value, onChange }: { label: string; value: Shape; onChange: (v: Shape) => void }) {
+type ShapeOptionProps<T extends string> = {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string }[];
+};
+
+function ShapeOption<T extends string>(p: ShapeOptionProps<T>) {
   return (
-    <Option label={label}>
-      <Segmented<Shape>
-        small
-        label={label}
-        value={value}
-        onChange={onChange}
-        options={[
-          { value: "square", label: "Square" },
-          { value: "round", label: "Round" },
-        ]}
-      />
+    <Option label={p.label}>
+      <Segmented<T> small {...p} />
     </Option>
   );
 }

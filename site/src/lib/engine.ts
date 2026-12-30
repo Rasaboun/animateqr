@@ -173,6 +173,7 @@ export function friendly(e: unknown): string {
   if (/unreadable image/.test(m)) return "That file isn't a picture this page can read.";
   if (/input too large/.test(m) && /frame/.test(m)) return "This animation is too long. Try a shorter one (under 1000 frames).";
   if (/input too large/.test(m)) return "This picture is too large. Try a smaller one.";
+  if (/logo is too large/.test(m)) return "The logo covers too much of this code. Make it smaller, or set error correction to Auto.";
   if (/text must not be empty/.test(m)) return "Type something to put in the code.";
   console.error(e);
   return "Something went wrong making this code.";
