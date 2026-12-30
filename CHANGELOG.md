@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 (2026-12-30)
+
 - Round modules and round finder patterns: `module_shape` and `finder_shape` (`moduleShape` and
   `finderShape` in JavaScript, React Native, Swift and Kotlin, `--module-shape round` and
   `--finder-shape round` in the CLI, and in the studio's options). `module_shape` rounds the modules
