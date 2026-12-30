@@ -4,6 +4,7 @@ import type { GifScanReport, Options, PreviewScanReport, Rgba, ScanReport } from
 export type ScanResult = ScanReport | PreviewScanReport | GifScanReport;
 
 export type Shape = "square" | "round";
+export type FinderShape = Shape | "rounded";
 
 /**
  * The dot width a look starts with. Animated squares need 0.55: at 0.52 Apple
@@ -33,7 +34,7 @@ export function scanStatus(report: ScanResult) {
   return { warning: true, label: `Can't decode${frame}${size}` };
 }
 
-export type Look = "plain" | "picture" | "animated";
+export type Look = "plain" | "logo" | "picture" | "animated";
 export type Size = "S" | "M" | "L";
 export type Format = "png" | "svg" | "jpeg";
 export type Ec = "" | "L" | "M" | "Q" | "H";
@@ -48,9 +49,13 @@ export type Settings = {
   size: Size | null;
   /** null keeps the look's default until the user moves the slider. */
   dotRatio: number | null;
+  /** Side of the logo, as a share of the code's. */
+  logoSize: number;
   /** Modules of a plain code, dots of the others. */
   moduleShape: Shape;
-  finderShape: Shape;
+  finderShape: FinderShape;
+  /** Corners of a blended picture, or of a logo. */
+  pictureCorners: "square" | "rounded";
   contrast: number;
   brightness: number;
   mono: boolean;
@@ -70,8 +75,10 @@ export const defaultSettings: Settings = {
   clear: false,
   size: null,
   dotRatio: null,
+  logoSize: 0.25,
   moduleShape: "square",
   finderShape: "square",
+  pictureCorners: "square",
   contrast: 1,
   brightness: 1,
   mono: false,
@@ -103,8 +110,11 @@ export function rgba(hex: string): Rgba {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
 }
 
+/** Looks that blend a picture in, so with dots and picture settings. */
+export const isBlended = (s: Settings) => s.look === "picture" || s.look === "animated";
+
 /**
- * Plain and picture codes can have a clear background (a picture shows through
+ * Still codes can have a clear background (a picture shows through
  * the clear light modules); animated ones can't, as GIFs need opaque colours.
  */
 export const isClear = (s: Settings) => s.clear && s.look !== "animated";
@@ -148,7 +158,10 @@ export function toOptions(s: Settings, picture?: Uint8Array): Options {
     light: isClear(s) ? (isLightCode(s) ? [0, 0, 0, 0] : [255, 255, 255, 0]) : rgba(s.light),
   };
   if (s.ec) o.ecLevel = s.ec;
-  if (s.look !== "plain" && picture) {
+  if (s.look === "logo" && picture) {
+    o.logo = { picture, size: s.logoSize, corners: s.pictureCorners };
+  }
+  if (isBlended(s) && picture) {
     o.art = {
       picture,
       fit: s.fit,
@@ -157,6 +170,7 @@ export function toOptions(s: Settings, picture?: Uint8Array): Options {
       // in black and white a white code would turn the picture into its negative
       color: s.mono && !isLightCode(s) ? "mono" : "color",
       dotRatio: effectiveDots(s),
+      pictureCorners: s.pictureCorners,
     };
   }
   if (s.look === "animated") o.repeat = s.loop === "forever" ? undefined : s.loop === "once" ? 0 : 2;

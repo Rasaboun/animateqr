@@ -24,6 +24,14 @@ it("passes both shapes to every look", () => {
   expect(toOptions(defaultSettings)).toMatchObject({ moduleShape: "square", finderShape: "square" });
 });
 
+it("rounds the picture's corners in picture and animated codes", () => {
+  const rounded = { ...defaultSettings, look: "picture" as const, pictureCorners: "rounded" as const };
+  const picture = new Uint8Array();
+  expect(toOptions(rounded, picture).art?.pictureCorners).toBe("rounded");
+  expect(animatedOptions({ ...rounded, look: "animated" }).art?.pictureCorners).toBe("rounded");
+  expect(toOptions({ ...defaultSettings, look: "picture" }, picture).art?.pictureCorners).toBe("square");
+});
+
 it("requests a compact GIF without overriding the selected dot size", () => {
   const options = animatedOptions({ ...defaultSettings, look: "animated", dotRatio: 0.28 });
   expect(options.compactGif).toBe(true);
@@ -98,4 +106,18 @@ it("fixes a clear picture code through the picture's brightness", () => {
   // solid and plain codes keep their usual fixes
   expect(shadeFix({ ...picture, clear: false })).toBe(null);
   expect(shadeFix({ ...picture, look: "plain" })).toBe(null);
+});
+
+it("puts the picture in the middle as a logo, unblended", () => {
+  const logo = { ...defaultSettings, look: "logo" as const, pictureCorners: "rounded" as const };
+  const picture = new Uint8Array([1]);
+  const o = toOptions(logo, picture);
+  expect(o.logo).toEqual({ picture, size: 0.25, corners: "rounded" });
+  expect(o.art).toBeUndefined();
+  // the library picks level H and a version with room for it
+  expect(o.ecLevel).toBeUndefined();
+  expect(toOptions({ ...logo, clear: true }, picture).light).toEqual([255, 255, 255, 0]);
+  // no picture yet: a plain code; the other looks have no logo
+  expect(toOptions(logo).logo).toBeUndefined();
+  expect(toOptions({ ...logo, look: "picture" }, picture).logo).toBeUndefined();
 });

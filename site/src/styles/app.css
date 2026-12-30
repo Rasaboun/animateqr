@@ -182,6 +182,11 @@
     background: #ffffff;
     box-shadow: var(--card-shadow);
   }
+  /* with next to no margin, round corners would cut into the code */
+  .sheet[data-bare],
+  .sheet[data-bare] .qr {
+    border-radius: 0;
+  }
   /* a clear code on a checkerboard, dark under a light code so it shows */
   .sheet[data-clear="light"] {
     background: repeating-conic-gradient(#ececec 0 25%, #ffffff 0 50%) 0 0 / 1.5rem 1.5rem;
@@ -354,14 +359,14 @@
     min-height: 2rem;
   }
   .tool-look {
-    width: calc(15rem + 2 * var(--spacing-5));
+    width: calc(18.25rem + 2 * var(--spacing-5));
   }
   .tool-end {
     display: flex;
     align-items: flex-end;
   }
   .tool-slider {
-    width: calc(11rem + 2 * var(--spacing-5));
+    width: calc(9.5rem + 2 * var(--spacing-5));
   }
   .tool-slider .tool-body > * {
     flex: 1;
@@ -379,7 +384,7 @@
     align-items: center;
     gap: var(--spacing-3);
   }
-  .picture-actions > :first-child {
+  .picture-actions > :not(:only-child):first-child {
     flex: 0 0 9rem;
   }
 
