@@ -95,6 +95,15 @@ fn art_opts(json: &str) -> wasm_bindgen::JsValue {
     o
 }
 
+/// Options with `logo` set to `json` and its picture to the test picture.
+fn logo_opts(json: &str) -> wasm_bindgen::JsValue {
+    let (o, logo) = (opts("{}"), opts(json));
+    let picture = js_sys::Uint8Array::from(&picture_png()[..]);
+    js_sys::Reflect::set(&logo, &"picture".into(), &picture).unwrap();
+    js_sys::Reflect::set(&o, &"logo".into(), &logo).unwrap();
+    o
+}
+
 async fn png(o: wasm_bindgen::JsValue) -> Vec<u8> {
     generate("hello".into(), o, "png".into(), None)
         .await
@@ -144,6 +153,7 @@ async fn wasm_outputs() -> Vec<(&'static str, Vec<u8>)> {
         ("version_3", png(opts(r#"{"version":3}"#)).await),
         ("module_px_5", png(opts(r#"{"modulePx":5}"#)).await),
         ("quiet_zone_9", png(opts(r#"{"quietZone":9}"#)).await),
+        ("quiet_zone_0", png(opts(r#"{"quietZone":0}"#)).await),
         ("dark", png(opts(r#"{"dark":[32,48,64,255]}"#)).await),
         ("light", png(opts(r#"{"light":[255,255,255,0]}"#)).await),
         (
@@ -179,8 +189,27 @@ async fn wasm_outputs() -> Vec<(&'static str, Vec<u8>)> {
             "art_module_shape",
             png(art_opts(r#"{"moduleShape":"round","art":{}}"#)).await,
         ),
+        (
+            "art_finder_shape_rounded",
+            png(art_opts(
+                r#"{"finderShape":"rounded","version":3,"art":{}}"#,
+            ))
+            .await,
+        ),
+        (
+            "art_picture_corners",
+            png(art_opts(
+                r#"{"art":{"fit":"cover","pictureCorners":"rounded"}}"#,
+            ))
+            .await,
+        ),
         ("art_jpeg", jpeg(art_opts(r#"{"art":{}}"#), Some(75)).await),
         ("art_svg", svg(art_opts(r#"{"art":{}}"#)).await),
+        (
+            "logo_png",
+            png(logo_opts(r#"{"size":0.3,"corners":"rounded"}"#)).await,
+        ),
+        ("logo_svg", svg(logo_opts("{}")).await),
         ("gif_builder", built.clone()),
         (
             "gif_builder_repeat",
@@ -222,7 +251,7 @@ async fn same_bytes_as_native_for_every_case() {
     );
 }
 
-// Every JS option name (ecLevel, version, modulePx, quietZone, dark, light, art.picture, art.fit, art.contrast, art.brightness, art.color, art.dotRatio, moduleShape, finderShape, repeat, jpegQuality) changes the output, so a misspelt or ignored name is caught.
+// Every JS option name (ecLevel, version, modulePx, quietZone, dark, light, art.picture, art.fit, art.contrast, art.brightness, art.color, art.dotRatio, art.pictureCorners, logo, moduleShape, finderShape, repeat, jpegQuality) changes the output, so a misspelt or ignored name is caught.
 #[wasm_bindgen_test]
 async fn every_js_option_changes_the_output() {
     let out: std::collections::HashMap<_, _> = wasm_outputs().await.into_iter().collect();
@@ -245,6 +274,10 @@ async fn every_js_option_changes_the_output() {
         ("art_color_mono", "art_png"),
         ("art_dot_ratio", "art_png"),
         ("art_module_shape", "art_png"),
+        ("art_finder_shape_rounded", "art_png"),
+        ("art_picture_corners", "art_fit_cover"),
+        ("logo_png", "ec_level_h"),
+        ("logo_svg", "svg_default"),
         ("gif_builder_repeat", "gif_builder"),
         ("gif_from_gif_mono", "gif_from_gif"),
     ];
@@ -282,5 +315,32 @@ async fn every_limit_option_reaches_the_core() {
                 }
             }
         }
+    }
+}
+
+// A logo needs a still, plain code: with a blended picture or for a GIF the call rejects, saying so.
+#[wasm_bindgen_test]
+async fn a_logo_is_refused_where_it_has_no_place() {
+    let both = logo_opts("{}");
+    let art = js_sys::Reflect::get(&art_opts(r#"{"art":{}}"#), &"art".into()).unwrap();
+    js_sys::Reflect::set(&both, &"art".into(), &art).unwrap();
+    let gif = js_sys::Uint8Array::from(&built_gif(opts("{}")).await[..]);
+    let errors = [
+        generate("hello".into(), both, "png".into(), None)
+            .await
+            .map(drop)
+            .unwrap_err(),
+        generate_gif("hello".into(), logo_opts("{}"), gif.into())
+            .await
+            .map(drop)
+            .unwrap_err(),
+        GifBuilder::create("hello".into(), logo_opts("{}"))
+            .await
+            .map(drop)
+            .unwrap_err(),
+    ];
+    for e in errors {
+        let e = e.as_string().unwrap();
+        assert!(e.starts_with("invalid option: logo "), "{e}");
     }
 }

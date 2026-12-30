@@ -1,7 +1,14 @@
 use crate::image::Rgba;
+use crate::logo::{Place, prepare_logo};
 use crate::render::prepare_picture;
-use crate::shape::{FINDER, ROUND_FINDER, in_finder};
-use crate::{ArtOptions, Code, ColorMode, ModuleRole, ModuleShape, Picture, Result, Style, png};
+use crate::shape::{
+    ALIGNMENT, FINDER, alignment_parts, alignment_patterns, finder_parts, in_finder,
+};
+use crate::style::MAX_MODULE_PX;
+use crate::{
+    ArtOptions, Code, ColorMode, FinderShape, LogoOptions, ModuleRole, ModuleShape, Picture,
+    Result, Style, png,
+};
 use base64::Engine;
 use std::fmt::Write;
 
@@ -11,25 +18,62 @@ use std::fmt::Write;
 pub fn svg(code: &Code, style: &Style) -> Result<String> {
     style.validate()?;
     let mut out = header(code, style);
+    modules(&mut out, code, style, |_, _| true);
+    out.push_str("</svg>\n");
+    Ok(out)
+}
+
+/// A plain QR code with `logo` in the middle as SVG: the shapes of [`svg`], and
+/// the logo embedded once as a PNG.
+pub fn svg_logo(
+    code: &Code,
+    style: &Style,
+    logo: &Picture,
+    options: &LogoOptions,
+) -> Result<String> {
+    style.validate()?;
+    let place = Place::new(code, logo.as_image(), options)?;
+    // sharp when enlarged, whatever the size of the modules
+    let px = MAX_MODULE_PX;
+    let (layer, column, row) = prepare_logo(&place, logo.as_image(), px, style, options);
+    let mut out = header(code, style);
+    modules(&mut out, code, style, |x, y| !place.clears(x, y));
+    let qz = style.quiet_zone as usize;
+    let size = (layer.width() / px, layer.height() / px);
+    image(&mut out, (column + qz, row + qz), size, "", &png(&layer)?);
+    out.push_str("</svg>\n");
+    Ok(out)
+}
+
+/// The dark modules of a plain code where `on(x, y)`.
+fn modules(out: &mut String, code: &Code, style: &Style, on: impl Fn(usize, usize) -> bool) {
     let round = |x, y| match in_finder(code.size(), x, y) {
-        Some(_) => style.finder_shape == ModuleShape::Round,
+        Some(_) => style.finder_shape != FinderShape::Square,
         None => style.module_shape == ModuleShape::Round,
     };
-    let square = |x, y| code.is_dark(x, y) && !round(x, y);
+    let dark = |x, y| code.is_dark(x, y) && on(x, y);
+    let square = |x, y| dark(x, y) && !round(x, y);
     path(
-        &mut out,
+        out,
         &fill(style.dark),
         &runs(code, square, style.quiet_zone),
     );
     let attrs = fill(style.dark) + SMOOTH;
     if style.module_shape == ModuleShape::Round {
-        let on = |x, y| code.is_dark(x, y) && in_finder(code.size(), x, y).is_none();
+        let on = |x, y| dark(x, y) && in_finder(code.size(), x, y).is_none();
         let d = shapes(code, on, style.quiet_zone, (0.0, 0.5), &circle(1.0));
-        path(&mut out, &attrs, &d);
+        path(out, &attrs, &d);
     }
-    round_finders(&mut out, code, style, &attrs);
-    out.push_str("</svg>\n");
-    Ok(out)
+    round_finders(out, code, style, &attrs);
+}
+
+/// `png` drawn over `w` x `h` modules from module (`x`, `y`), margin included.
+fn image(out: &mut String, (x, y): (usize, usize), (w, h): (u32, u32), attrs: &str, png: &[u8]) {
+    let _ = writeln!(
+        out,
+        r#"<image x="{x}" y="{y}" width="{w}" height="{h}"{attrs} href="data:image/png;base64,{}"/>"#,
+        base64::engine::general_purpose::STANDARD.encode(png)
+    );
 }
 
 /// An art code as SVG: the prepared picture embedded once as a PNG, then
@@ -47,18 +91,28 @@ pub fn svg_art(code: &Code, style: &Style, picture: &Picture, art: &ArtOptions) 
     ))?;
     let (qz, n) = (style.quiet_zone, code.size());
     let mut out = header(code, style);
-    let _ = write!(
-        out,
-        r#"<image x="{qz}" y="{qz}" width="{n}" height="{n}" image-rendering="pixelated" href="data:image/png;base64,{}"/>"#,
-        base64::engine::general_purpose::STANDARD.encode(layer)
+    image(
+        &mut out,
+        (qz as usize, qz as usize),
+        (n as u32, n as u32),
+        r#" image-rendering="pixelated""#,
+        &layer,
     );
-    out.push('\n');
     let is_function = |x, y| code.role(x, y) == ModuleRole::Function;
     // round finder patterns are drawn on light squares, after them
     let round =
-        |x, y| style.finder_shape == ModuleShape::Round && in_finder(code.size(), x, y).is_some();
+        |x, y| style.finder_shape != FinderShape::Square && in_finder(code.size(), x, y).is_some();
+    // alignment patterns that are not square are drawn on the picture itself
+    let alignment = alignment_parts(style.finder_shape).map(|p| (p, alignment_patterns(code)));
+    let aligned = |x: usize, y: usize| {
+        let within = |v: usize, from: usize| (from..from + ALIGNMENT).contains(&v);
+        let mut patterns = alignment.iter().flat_map(|(_, patterns)| patterns);
+        patterns.any(|&(left, top)| within(x, left) && within(y, top))
+    };
     let function = |dark: bool| {
-        let on = |x, y| is_function(x, y) && (code.is_dark(x, y) && !round(x, y)) == dark;
+        let on = |x, y| {
+            is_function(x, y) && !aligned(x, y) && (code.is_dark(x, y) && !round(x, y)) == dark
+        };
         runs(code, on, qz)
     };
     path(&mut out, &fill(style.dark), &function(true));
@@ -69,6 +123,24 @@ pub fn svg_art(code: &Code, style: &Style, picture: &Picture, art: &ArtOptions) 
         SMOOTH
     };
     round_finders(&mut out, code, style, &(fill(style.dark) + smooth));
+    if let Some((parts, patterns)) = &alignment {
+        let [_, hole, eye] = parts.map(|(across, r)| (across as f64, r));
+        // The light part reaches under the middle of an opaque frame, so the
+        // picture can't show between two smoothed edges.
+        let light = if style.dark[3] == 255 {
+            vec![(4.0, 1.25)]
+        } else {
+            vec![hole, eye]
+        };
+        let dark = parts.map(|(across, r)| (across as f64, r));
+        for (colour, parts) in [(style.light, &light[..]), (style.dark, &dark[..])] {
+            let mut d = String::new();
+            for &at in patterns {
+                nested(&mut d, at, qz, ALIGNMENT, parts);
+            }
+            path(&mut out, &(fill(colour) + smooth + EVEN_ODD), &d);
+        }
+    }
     let px = style.module_px as f64;
     let dot = art.dot_width(style.module_px);
     let off = (px - dot) / 2.0;
@@ -118,31 +190,40 @@ fn shapes(
     d
 }
 
-/// The finder patterns when they are round: frame, hole and eye share a
-/// centre, and the even-odd rule fills every other one.
+const EVEN_ODD: &str = r#" fill-rule="evenodd""#;
+
+/// The finder patterns when they are not square.
 fn round_finders(out: &mut String, code: &Code, style: &Style, attrs: &str) {
-    if style.finder_shape != ModuleShape::Round {
+    let Some(parts) = finder_parts(style.finder_shape) else {
         return;
-    }
-    let (qz, far) = (style.quiet_zone, code.size() - FINDER);
+    };
+    let parts = parts.map(|(across, r)| (across as f64, r));
+    let far = code.size() - FINDER;
     let mut d = String::new();
-    for (x, y) in [(0, 0), (far, 0), (0, far)] {
-        for (across, r) in ROUND_FINDER {
-            let inset = qz + (FINDER as u32 - across) / 2;
-            let (left, top) = (x as u32 + inset, (y as u32 + inset) as f64);
-            let side = across as f64 - 2.0 * r;
-            let _ = match (r, side) {
-                (r, 0.0) => write!(d, "M{left} {}{}", top + r, circle(2.0 * r)),
-                (r, s) => write!(
-                    d,
-                    "M{left} {}a{r} {r} 0 0 1 {r} -{r}h{s}a{r} {r} 0 0 1 {r} {r}v{s}\
-                     a{r} {r} 0 0 1 -{r} {r}h-{s}a{r} {r} 0 0 1 -{r} -{r}z",
-                    top + r
-                ),
-            };
-        }
+    for at in [(0, 0), (far, 0), (0, far)] {
+        nested(&mut d, at, style.quiet_zone, FINDER, &parts);
     }
-    path(out, &format!(r#"{attrs} fill-rule="evenodd""#), &d);
+    path(out, &format!("{attrs}{EVEN_ODD}"), &d);
+}
+
+/// Squares with round corners that share the centre of the pattern of
+/// `modules` per side at module (`x`, `y`): each part's modules across and the
+/// radius of its corners. The even-odd rule fills every other one.
+fn nested(d: &mut String, (x, y): (usize, usize), qz: u32, modules: usize, parts: &[(f64, f64)]) {
+    for &(across, r) in parts {
+        let inset = qz as f64 + (modules as f64 - across) / 2.0;
+        let (left, top) = (num(x as f64 + inset), num(y as f64 + inset + r));
+        let s = across - 2.0 * r;
+        let _ = if s == 0.0 {
+            write!(d, "M{left} {top}{}", circle(across))
+        } else {
+            write!(
+                d,
+                "M{left} {top}a{r} {r} 0 0 1 {r} -{r}h{s}a{r} {r} 0 0 1 {r} {r}v{s}\
+                 a{r} {r} 0 0 1 -{r} {r}h-{s}a{r} {r} 0 0 1 -{r} -{r}z"
+            )
+        };
+    }
 }
 
 /// `v` to 4 decimals, without trailing zeros: a ten-thousandth of a module

@@ -145,9 +145,10 @@ private func toOptions(_ d: NSDictionary) throws -> Options {
   if let v = d["quietZone"] { o.quietZone = try whole(v, "quietZone") }
   if let v = d["dark"] { o.dark = try color(v, "dark") }
   if let v = d["light"] { o.light = try color(v, "light") }
-  let shapes: [String: ModuleShape] = ["square": .square, "round": .round]
-  if let v = d["moduleShape"] { o.moduleShape = try choice(v, "moduleShape", shapes) }
-  if let v = d["finderShape"] { o.finderShape = try choice(v, "finderShape", shapes) }
+  if let v = d["moduleShape"] { o.moduleShape = try choice(v, "moduleShape", ["square": .square, "round": .round]) }
+  if let v = d["finderShape"] {
+    o.finderShape = try choice(v, "finderShape", ["square": .square, "round": .round, "rounded": .rounded])
+  }
   if let v = d["repeat"] { o.repeat = try whole(v, "repeat") }
   if let a = d["art"] as? NSDictionary {
     var art = ArtOptions()
@@ -157,7 +158,19 @@ private func toOptions(_ d: NSDictionary) throws -> Options {
     if let v = a["contrast"] { art.contrast = try real(v, "art.contrast") }
     if let v = a["brightness"] { art.brightness = try real(v, "art.brightness") }
     if let v = a["dotRatio"] { art.dotRatio = try real(v, "art.dotRatio") }
+    if let v = a["pictureCorners"] {
+      art.pictureCorners = try choice(v, "art.pictureCorners", ["square": .square, "rounded": .rounded])
+    }
     o.art = art
+  }
+  if let l = d["logo"] as? NSDictionary {
+    guard let picture = l["picture"] as? String else { throw invalid("logo.picture is missing") }
+    var logo = Logo(picture: try read(picture))
+    if let v = l["size"] { logo.size = try real(v, "logo.size") }
+    if let v = l["corners"] {
+      logo.corners = try choice(v, "logo.corners", ["square": .square, "rounded": .rounded])
+    }
+    o.logo = logo
   }
   if let l = d["limits"] as? NSDictionary {
     var limits = Limits()

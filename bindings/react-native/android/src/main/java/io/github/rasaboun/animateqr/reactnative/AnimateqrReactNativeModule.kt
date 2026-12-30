@@ -11,11 +11,14 @@ import io.github.rasaboun.animateqr.ArtOptions
 import io.github.rasaboun.animateqr.Color
 import io.github.rasaboun.animateqr.ColorMode
 import io.github.rasaboun.animateqr.EcLevel
+import io.github.rasaboun.animateqr.FinderShape
 import io.github.rasaboun.animateqr.Fit
 import io.github.rasaboun.animateqr.Format
 import io.github.rasaboun.animateqr.Limits
+import io.github.rasaboun.animateqr.Logo
 import io.github.rasaboun.animateqr.ModuleShape
 import io.github.rasaboun.animateqr.Options
+import io.github.rasaboun.animateqr.PictureCorners
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -159,6 +162,7 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
 
   private fun toOptions(m: ReadableMap): Options {
     val u32 = 4294967295.0
+    val corners = mapOf("square" to PictureCorners.SQUARE, "rounded" to PictureCorners.ROUNDED)
     val art = m.map("art")?.let { a ->
       ArtOptions(
         picture = if (a.present("picture")) read(a.getString("picture")!!) else null,
@@ -167,6 +171,15 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
         contrast = a.real("contrast", "art.contrast"),
         brightness = a.real("brightness", "art.brightness"),
         dotRatio = a.real("dotRatio", "art.dotRatio"),
+        pictureCorners = a.choice("pictureCorners", "art.pictureCorners", corners),
+      )
+    }
+    val logo = m.map("logo")?.let { l ->
+      if (!l.present("picture")) throw invalid("logo.picture is missing")
+      Logo(
+        picture = read(l.getString("picture")!!),
+        size = l.real("size", "logo.size"),
+        corners = l.choice("corners", "logo.corners", corners),
       )
     }
     val limits = m.map("limits")?.let { l ->
@@ -177,7 +190,9 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
         maxTotalPixels = l.whole("maxTotalPixels", "limits.maxTotalPixels", 9007199254740991.0)?.toULong(),
       )
     }
-    val shapes = mapOf("square" to ModuleShape.SQUARE, "round" to ModuleShape.ROUND)
+    val moduleShapes = mapOf("square" to ModuleShape.SQUARE, "round" to ModuleShape.ROUND)
+    val finderShapes =
+      mapOf("square" to FinderShape.SQUARE, "round" to FinderShape.ROUND, "rounded" to FinderShape.ROUNDED)
     return Options(
       ecLevel = m.choice("ecLevel", "ecLevel", mapOf("L" to EcLevel.L, "M" to EcLevel.M, "Q" to EcLevel.Q, "H" to EcLevel.H)),
       version = m.whole("version", "version", 255.0)?.toUByte(),
@@ -188,8 +203,9 @@ class AnimateqrReactNativeModule(reactContext: ReactApplicationContext) :
       art = art,
       limits = limits,
       repeat = m.whole("repeat", "repeat", 65535.0)?.toUShort(),
-      moduleShape = m.choice("moduleShape", "moduleShape", shapes),
-      finderShape = m.choice("finderShape", "finderShape", shapes),
+      moduleShape = m.choice("moduleShape", "moduleShape", moduleShapes),
+      finderShape = m.choice("finderShape", "finderShape", finderShapes),
+      logo = logo,
     )
   }
 

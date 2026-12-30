@@ -6,8 +6,8 @@
 //! set by hand from what the field means.
 use animateqr::{
     ArtOptions as CoreArt, Code, ColorMode as CoreColor, EcLevel as CoreEc, EncodeOptions,
-    Fit as CoreFit, GifOptions, Image, Limits as CoreLimits, ModuleShape as CoreShape, Picture,
-    Renderer, Style,
+    FinderShape as CoreFinder, Fit as CoreFit, GifOptions, Image, Limits as CoreLimits,
+    ModuleShape as CoreShape, Picture, PictureCorners as CoreCorners, Renderer, Style,
 };
 use animateqr_ffi::*;
 
@@ -262,8 +262,28 @@ fn cases() -> Vec<Case> {
             "art_finder_shape",
             ArtPng,
             Some("art"),
-            |o| o.finder_shape = Some(ModuleShape::Round),
-            |e| e.style.finder_shape = CoreShape::Round,
+            |o| o.finder_shape = Some(FinderShape::Round),
+            |e| e.style.finder_shape = CoreFinder::Round,
+        ),
+        c(
+            "art_finder_shape_rounded",
+            ArtPng,
+            Some("art_finder_shape"),
+            |o| o.finder_shape = Some(FinderShape::Rounded),
+            |e| e.style.finder_shape = CoreFinder::Rounded,
+        ),
+        c(
+            "art_picture_corners",
+            ArtPng,
+            Some("art"),
+            |o| {
+                let a = art(o);
+                (a.fit, a.picture_corners) = (Some(Fit::Cover), Some(PictureCorners::Rounded));
+            },
+            |e| {
+                e.art.fit = CoreFit::Cover;
+                e.art.picture_corners = CoreCorners::Rounded;
+            },
         ),
         c(
             "art_module_shape",
@@ -647,5 +667,72 @@ fn errors_map_to_matching_variants() {
         let got = got.expect_err(what);
         assert_eq!(actual(&got), expected(&core), "{what}");
         assert_eq!(got.to_string(), core.to_string(), "{what}");
+    }
+}
+
+/// `options.logo` with every field set, and the core's options for it.
+fn with_logo(picture: &[u8]) -> (Options, animateqr::LogoOptions) {
+    let options = Options {
+        logo: Some(Logo {
+            picture: picture.to_vec(),
+            size: Some(0.2),
+            corners: Some(PictureCorners::Rounded),
+        }),
+        ..Default::default()
+    };
+    let mut core = animateqr::LogoOptions::default();
+    (core.size, core.corners) = (0.2, CoreCorners::Rounded);
+    (options, core)
+}
+
+// A logo code is the core's, at level H unless another is asked for, and every
+// field of `logo` reaches it.
+#[test]
+fn logo_codes_are_byte_identical_to_core() {
+    let picture = picture_png();
+    let (options, core) = with_logo(&picture);
+    let pic = Picture::decode(&picture, &CoreLimits::default()).unwrap();
+    let expect = |e: &EncodeOptions, o: &animateqr::LogoOptions| {
+        let code = Code::encode(TEXT, e).unwrap();
+        let img = Renderer::cpu().render_logo(&code, &Style::default(), &pic, o);
+        animateqr::png(&img.unwrap()).unwrap()
+    };
+    let png = |o: &Options| generate(TEXT.into(), o.clone(), Format::Png).unwrap();
+    let h = EncodeOptions::for_logo();
+    assert_eq!(png(&options), expect(&h, &core));
+    let code = Code::encode(TEXT, &h).unwrap();
+    let svg = animateqr::svg_logo(&code, &Style::default(), &pic, &core).unwrap();
+    assert_eq!(generate_svg(TEXT.into(), options.clone()).unwrap(), svg);
+
+    let mut bare = options.clone();
+    let l = bare.logo.as_mut().unwrap();
+    (l.size, l.corners) = (None, None);
+    assert_eq!(png(&bare), expect(&h, &animateqr::LogoOptions::default()));
+    assert_ne!(png(&bare), png(&options));
+
+    let mut q = options.clone();
+    (q.ec_level, q.version) = (Some(EcLevel::Q), Some(7));
+    let mut e = h.clone();
+    (e.ec_level, e.version) = (CoreEc::Q, Some(7));
+    assert_eq!(png(&q), expect(&e, &core));
+}
+
+// A logo can't go with a blended picture or into a GIF: both say so.
+#[test]
+fn a_logo_is_refused_where_it_has_no_place() {
+    let (picture, gif) = (picture_png(), input_gif());
+    let (options, _) = with_logo(&picture);
+    let mut both = options.clone();
+    art(&mut both).picture = Some(picture.clone());
+    let errors = [
+        generate(TEXT.into(), both, Format::Png).unwrap_err(),
+        generate_gif(TEXT.into(), options.clone(), gif).unwrap_err(),
+        GifWriter::new(TEXT.into(), options).map(drop).unwrap_err(),
+    ];
+    for e in errors {
+        let AnimateqrError::InvalidOption { message } = &e else {
+            panic!("{e:?}");
+        };
+        assert!(message.starts_with("logo "), "{message}");
     }
 }

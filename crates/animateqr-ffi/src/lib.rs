@@ -5,7 +5,7 @@
 //! Every option is optional: leaving it out (`nil` / `null`) means the core
 //! library's own default, so the defaults have one source of truth.
 
-use animateqr::{Code, EncodeOptions, Error, Picture, Renderer, Style};
+use animateqr::{Code, EncodeOptions, Error, LogoOptions, Picture, Renderer, Style};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -48,11 +48,29 @@ pub enum ColorMode {
     Mono,
 }
 
-/// Shape of a code's modules or finder patterns.
+/// Shape of a code's modules.
 #[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
 pub enum ModuleShape {
     Square,
     Round,
+}
+
+/// Shape of a code's three finder patterns.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum FinderShape {
+    Square,
+    /// A frame with round corners around a disc.
+    Round,
+    /// The same frame around a square with round corners. In art codes the
+    /// alignment patterns are drawn the same way.
+    Rounded,
+}
+
+/// Shape of the corners of an art code's picture, or of a logo.
+#[derive(uniffi::Enum, Clone, Copy, Debug, PartialEq)]
+pub enum PictureCorners {
+    Square,
+    Rounded,
 }
 
 /// Output format of [`generate`].
@@ -90,6 +108,24 @@ pub struct ArtOptions {
     /// code is small or blurred.
     #[uniffi(default = None)]
     pub dot_ratio: Option<f32>,
+    /// Shape of the picture's corners; square by default. Rounded ones show the
+    /// light colour outside, and the dots there stay.
+    #[uniffi(default = None)]
+    pub picture_corners: Option<PictureCorners>,
+}
+
+/// A logo in the middle of a plain code, whole and unblended.
+#[derive(uniffi::Record, Clone, Debug, PartialEq)]
+pub struct Logo {
+    /// An encoded picture (PNG, JPEG, GIF or WebP).
+    pub picture: Vec<u8>,
+    /// Side of the square it is fitted into, as a share of the code's:
+    /// 0.1..=0.3, default 0.25.
+    #[uniffi(default = None)]
+    pub size: Option<f32>,
+    /// Shape of its corners; square by default.
+    #[uniffi(default = None)]
+    pub corners: Option<PictureCorners>,
 }
 
 /// Size limits for untrusted pictures and GIFs.
@@ -116,7 +152,8 @@ pub struct Options {
     /// Pixels per module, 4..=32 (art codes need at least 8).
     #[uniffi(default = None)]
     pub module_px: Option<u32>,
-    /// Margin in modules, 4..=16.
+    /// Margin in modules, 0..=16, default 4. With less than 4, put the code on a
+    /// plain light background.
     #[uniffi(default = None)]
     pub quiet_zone: Option<u32>,
     #[uniffi(default = None)]
@@ -137,7 +174,11 @@ pub struct Options {
     pub module_shape: Option<ModuleShape>,
     /// Shape of the three finder patterns in the corners; square by default.
     #[uniffi(default = None)]
-    pub finder_shape: Option<ModuleShape>,
+    pub finder_shape: Option<FinderShape>,
+    /// Draws a logo in the middle. The code then has error-correction level H
+    /// unless `ec_level` is set. Not for GIFs, nor with `art.picture`.
+    #[uniffi(default = None)]
+    pub logo: Option<Logo>,
 }
 
 /// The result of [`check`].
@@ -211,11 +252,21 @@ struct Parsed {
     art: animateqr::ArtOptions,
     limits: animateqr::Limits,
     picture: Option<Vec<u8>>,
+    logo: Option<(Vec<u8>, LogoOptions)>,
     repeat: Option<u16>,
 }
 
+fn invalid(message: &str) -> AnimateqrError {
+    AnimateqrError::InvalidOption {
+        message: message.into(),
+    }
+}
+
 fn parse(text: &str, o: Options) -> Result<Parsed> {
-    let mut encode = EncodeOptions::default();
+    let mut encode = match o.logo {
+        Some(_) => EncodeOptions::for_logo(),
+        None => EncodeOptions::default(),
+    };
     if let Some(ec) = o.ec_level {
         encode.ec_level = match ec {
             EcLevel::L => animateqr::EcLevel::L,
@@ -231,12 +282,19 @@ fn parse(text: &str, o: Options) -> Result<Parsed> {
     let rgba = |c: Color| [c.r, c.g, c.b, c.a];
     style.dark = o.dark.map_or(style.dark, rgba);
     style.light = o.light.map_or(style.light, rgba);
-    let shape = |s: ModuleShape| match s {
-        ModuleShape::Square => animateqr::ModuleShape::Square,
-        ModuleShape::Round => animateqr::ModuleShape::Round,
-    };
-    style.module_shape = o.module_shape.map_or(style.module_shape, shape);
-    style.finder_shape = o.finder_shape.map_or(style.finder_shape, shape);
+    if let Some(shape) = o.module_shape {
+        style.module_shape = match shape {
+            ModuleShape::Square => animateqr::ModuleShape::Square,
+            ModuleShape::Round => animateqr::ModuleShape::Round,
+        };
+    }
+    if let Some(shape) = o.finder_shape {
+        style.finder_shape = match shape {
+            FinderShape::Square => animateqr::FinderShape::Square,
+            FinderShape::Round => animateqr::FinderShape::Round,
+            FinderShape::Rounded => animateqr::FinderShape::Rounded,
+        };
+    }
     let oa = o.art.unwrap_or_default();
     let mut art = animateqr::ArtOptions::default();
     if let Some(fit) = oa.fit {
@@ -254,6 +312,20 @@ fn parse(text: &str, o: Options) -> Result<Parsed> {
     art.contrast = oa.contrast.unwrap_or(art.contrast);
     art.brightness = oa.brightness.unwrap_or(art.brightness);
     art.dot_ratio = oa.dot_ratio.unwrap_or(art.dot_ratio);
+    let corners = |c: PictureCorners| match c {
+        PictureCorners::Square => animateqr::PictureCorners::Square,
+        PictureCorners::Rounded => animateqr::PictureCorners::Rounded,
+    };
+    art.picture_corners = oa.picture_corners.map_or(art.picture_corners, corners);
+    if o.logo.is_some() && oa.picture.is_some() {
+        return Err(invalid("logo and art.picture can't be used together"));
+    }
+    let logo = o.logo.map(|l| {
+        let mut options = LogoOptions::default();
+        options.size = l.size.unwrap_or(options.size);
+        options.corners = l.corners.map_or(options.corners, corners);
+        (l.picture, options)
+    });
     let ol = o.limits.unwrap_or_default();
     let mut limits = animateqr::Limits::default();
     limits.max_width = ol.max_width.unwrap_or(limits.max_width);
@@ -266,16 +338,22 @@ fn parse(text: &str, o: Options) -> Result<Parsed> {
         art,
         limits,
         picture: oa.picture,
+        logo,
         repeat: o.repeat,
     })
 }
 
 impl Parsed {
-    fn picture(&self) -> Result<Option<Picture>> {
-        Ok(match &self.picture {
-            Some(bytes) => Some(Picture::decode(bytes, &self.limits)?),
-            None => None,
-        })
+    fn decode(&self, bytes: &[u8]) -> Result<Picture> {
+        Ok(Picture::decode(bytes, &self.limits)?)
+    }
+
+    /// Refuses a logo, which a GIF's moving picture leaves no place for.
+    fn without_logo(self) -> Result<Self> {
+        match self.logo {
+            Some(_) => Err(invalid("logo can't be used for a GIF")),
+            None => Ok(self),
+        }
     }
 
     fn gif_options(&self) -> animateqr::GifOptions {
@@ -287,14 +365,15 @@ impl Parsed {
 }
 
 /// Draws `text` as a PNG or JPEG: an art code when `options.art.picture` is
-/// set, otherwise a basic code.
+/// set, a code with a logo when `options.logo` is, otherwise a basic code.
 #[uniffi::export]
 pub fn generate(text: String, options: Options, format: Format) -> Result<Vec<u8>> {
     let p = parse(&text, options)?;
     let renderer = Renderer::cpu();
-    let image = match p.picture()? {
-        Some(pic) => renderer.render_art(&p.code, &p.style, &pic, &p.art)?,
-        None => renderer.render(&p.code, &p.style)?,
+    let image = match (&p.logo, &p.picture) {
+        (Some((logo, o)), _) => renderer.render_logo(&p.code, &p.style, &p.decode(logo)?, o)?,
+        (_, Some(pic)) => renderer.render_art(&p.code, &p.style, &p.decode(pic)?, &p.art)?,
+        _ => renderer.render(&p.code, &p.style)?,
     };
     Ok(match format {
         Format::Png => animateqr::png(&image)?,
@@ -303,13 +382,14 @@ pub fn generate(text: String, options: Options, format: Format) -> Result<Vec<u8
 }
 
 /// Draws `text` as an SVG document: an art code when `options.art.picture`
-/// is set, otherwise a basic code.
+/// is set, a code with a logo when `options.logo` is, otherwise a basic code.
 #[uniffi::export]
 pub fn generate_svg(text: String, options: Options) -> Result<String> {
     let p = parse(&text, options)?;
-    Ok(match p.picture()? {
-        Some(pic) => animateqr::svg_art(&p.code, &p.style, &pic, &p.art)?,
-        None => animateqr::svg(&p.code, &p.style)?,
+    Ok(match (&p.logo, &p.picture) {
+        (Some((logo, o)), _) => animateqr::svg_logo(&p.code, &p.style, &p.decode(logo)?, o)?,
+        (_, Some(pic)) => animateqr::svg_art(&p.code, &p.style, &p.decode(pic)?, &p.art)?,
+        _ => animateqr::svg(&p.code, &p.style)?,
     })
 }
 
@@ -317,7 +397,7 @@ pub fn generate_svg(text: String, options: Options) -> Result<String> {
 /// animated GIF. `options.art.picture` is ignored.
 #[uniffi::export]
 pub fn generate_gif(text: String, options: Options, gif: Vec<u8>) -> Result<Vec<u8>> {
-    let p = parse(&text, options)?;
+    let p = parse(&text, options)?.without_logo()?;
     Ok(animateqr::gif_from_gif(
         &Renderer::cpu(),
         &p.code,
@@ -365,7 +445,7 @@ impl GifWriter {
     /// Starts a GIF of `text`; `options.art.picture` is ignored.
     #[uniffi::constructor]
     pub fn new(text: String, options: Options) -> Result<Arc<Self>> {
-        let p = parse(&text, options)?;
+        let p = parse(&text, options)?.without_logo()?;
         let gif =
             Renderer::cpu().gif_writer(&p.code, &p.style, &p.art, Vec::new(), &p.gif_options())?;
         Ok(Arc::new(Self {

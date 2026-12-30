@@ -287,7 +287,7 @@ fn art_codes_scan_at_every_module_size() {
 fn round_shapes_scan_at_every_module_size() {
     scan_at_every_module_size(
         |s, a| {
-            (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
+            (s.module_shape, s.finder_shape) = (ModuleShape::Round, FinderShape::Round);
             a.dot_ratio = match a.color {
                 ColorMode::Mono => 0.7,
                 _ => 0.62,
@@ -295,6 +295,50 @@ fn round_shapes_scan_at_every_module_size() {
         },
         common::round_scan_failures,
     );
+}
+
+// So must rounded finder and alignment patterns with rounded picture corners.
+#[test]
+fn rounded_corners_scan_at_every_module_size() {
+    scan_at_every_module_size(set_rounded, common::round_scan_failures);
+}
+
+fn set_rounded(s: &mut Style, a: &mut ArtOptions) {
+    (s.module_shape, s.finder_shape) = (ModuleShape::Round, FinderShape::Rounded);
+    a.picture_corners = PictureCorners::Rounded;
+    a.dot_ratio = match a.color {
+        ColorMode::Mono => 0.7,
+        _ => 0.62,
+    };
+}
+
+// Larger versions have up to 46 alignment patterns, which readers use to follow
+// a bent code: they must scan when those are rounded too.
+#[test]
+fn rounded_corners_scan_at_every_kind_of_version() {
+    let pictures = common::pictures::fixture_pictures();
+    let mut cases = Vec::new();
+    for version in [1, 2, 6, 7, 10, 14, 21, 32, 40] {
+        for (name, pic) in &pictures {
+            for color in [ColorMode::Color, ColorMode::Mono] {
+                let render = move || {
+                    let mut e = EncodeOptions::default();
+                    e.version = Some(version);
+                    let (mut s, mut a) = (Style::default(), ArtOptions::default());
+                    a.color = color;
+                    set_rounded(&mut s, &mut a);
+                    let code = Code::encode("hello", &e).unwrap();
+                    Renderer::cpu().render_art(&code, &s, pic, &a).unwrap()
+                };
+                cases.push((
+                    format!("version {version} {name} {color:?}"),
+                    Box::new(render) as Box<dyn Fn() -> Image + Send + Sync>,
+                    "hello",
+                ));
+            }
+        }
+    }
+    assert_all_scan(cases, common::round_scan_failures);
 }
 
 /// `set` changes the default options once their colour mode is chosen.

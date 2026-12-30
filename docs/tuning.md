@@ -211,3 +211,46 @@ and dimensions. Motion is less smooth. Apple Vision on macOS read all 57 and
   read four codes with round modules and round finder patterns from a screen: plain, navy on cream,
   and picture codes in colour (0.62) and mono (0.7), all version 2 at 16 px. Print and other phones
   were not tested.
+
+## 2026-12-30: rounded corners, logos and thin margins
+
+- **Rounded finder and alignment patterns, rounded picture corners.** 48 picture codes, versions 1 to
+  30, each at full and half size (96 images), counted as read by each reader:
+
+  | | `check()` | ZXing | Apple Vision |
+  |---|---|---|---|
+  | round finder patterns, as in 0.4.0 | 96 | 96 | 92 |
+  | and rounded alignment patterns | 96 | 96 | 90 |
+  | and rounded finder centres and picture corners | 94 | 96 | 90 |
+
+  The two `check()` misses are version 1 codes at 4 px per module, from half-size copies. A corner of 1
+  module on the 3-module centre beat 0.75 (46 against 45 of 48 read at half size). Picture corners of 2
+  and 3 modules read equally well (48 of 48).
+- **Logos.** The share of data modules a logo and its margin cover, against the scan harness (rqrr and
+  rxing; original, half size, JPEG 70, blur). 12 versions from 2 to 40, 7 sizes from 0.15 to 0.5, with
+  a black, a noisy and a striped logo, round modules and round finder patterns, 8 px (6 from version 20):
+
+  | Level | Smallest share that failed | Most allowed |
+  |---|---|---|
+  | L | 8% | 4% |
+  | M | 12% | 7% |
+  | Q | 13% | 8% |
+  | H | 26% | 16% |
+
+  At H every size up to 0.3 stays under the
+  limit from version 3 up, hence the 0.3 maximum. The default of 0.25 covers at
+  most 14% (version 3).
+- A QR code used as the logo failed one blurred copy at 0.15: a reader may pick the inner code.
+- **Margins of 0 to 4 modules**, plain and picture codes, square and rounded, 10 images per kind and
+  margin. Alone, on white and on mid-grey, no margin at all is read by both decoders. On black and
+  on noise, `check()` reads none without a margin and rxing misses all on black and about half on noise;
+  one module is enough, except for one rounded picture code: `check()` misses it with one module on
+  grey and on noise, and at every margin on black, 4 included.
+- 1800 more codes, black on white, versions 1 to 12, margins 0 to 4, alone and on white: both decoders
+  read all of them. With a dark colour that is not black, rxing misses codes without a margin when the
+  image ends at the code: all of them at 16 to 32 px per module for `#5a5a5a`, at 24 and 32 px for
+  `#4a1942` and `#8d0a75`. It reads them all with a module of light around, be it margin or page.
+- Result: the default stays 4, and 0 is allowed for codes laid on a plain light background.
+- Apple Vision on macOS read four logo codes (sizes 0.25 and 0.3, one without a margin) and a plain code
+  with rounded finder patterns, at full and half size, blurred and tilted. A phone read the same five
+  from a screen, at 16 px per module. Print and other phones were not tested.

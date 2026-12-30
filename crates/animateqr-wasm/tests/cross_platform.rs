@@ -5,8 +5,9 @@
 //! and compares them with the same file. The file only pins the values: the
 //! proof is that both platforms match it. Case names must match node.rs.
 use animateqr::{
-    ArtOptions, Code, ColorMode, EncodeOptions, Fit, GifOptions, Image, Limits, ModuleShape,
-    Picture, Renderer, Style, gif_from_gif, jpeg, png, svg, svg_art,
+    ArtOptions, Code, ColorMode, EncodeOptions, FinderShape, Fit, GifOptions, Image, Limits,
+    LogoOptions, ModuleShape, Picture, PictureCorners, Renderer, Style, gif_from_gif, jpeg, png,
+    svg, svg_art, svg_logo,
 };
 use sha2::{Digest, Sha256};
 
@@ -88,6 +89,9 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
         w.finish().unwrap()
     };
     let built = gif(None);
+    let logo_code = Code::encode("hello", &EncodeOptions::for_logo()).unwrap();
+    let mut logo = LogoOptions::default();
+    (logo.size, logo.corners) = (0.3, PictureCorners::Rounded);
     let from_gif =
         |a: &ArtOptions| gif_from_gif(&r, &c, &s, a, &built, &GifOptions::default()).unwrap();
     vec![
@@ -117,6 +121,7 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
         ("version_3", basic(&code(|e| e.version = Some(3)), &s)),
         ("module_px_5", basic(&c, &style(|s| s.module_px = 5))),
         ("quiet_zone_9", basic(&c, &style(|s| s.quiet_zone = 9))),
+        ("quiet_zone_0", basic(&c, &style(|s| s.quiet_zone = 0))),
         ("dark", basic(&c, &style(|s| s.dark = [32, 48, 64, 255]))),
         ("light", basic(&c, &style(|s| s.light = [255, 255, 255, 0]))),
         (
@@ -125,7 +130,7 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
         ),
         (
             "finder_shape",
-            basic(&c, &style(|s| s.finder_shape = ModuleShape::Round)),
+            basic(&c, &style(|s| s.finder_shape = FinderShape::Round)),
         ),
         ("art_png", art_png(&ArtOptions::default())),
         ("art_fit_cover", art_png(&art(|a| a.fit = Fit::Cover))),
@@ -140,6 +145,18 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
             "art_module_shape",
             art_styled(&style(|s| s.module_shape = ModuleShape::Round)),
         ),
+        // version 3 has an alignment pattern
+        ("art_finder_shape_rounded", {
+            let s = style(|s| s.finder_shape = FinderShape::Rounded);
+            let c = code(|e| e.version = Some(3));
+            png(&r.render_art(&c, &s, &pic, &ArtOptions::default()).unwrap()).unwrap()
+        }),
+        (
+            "art_picture_corners",
+            art_png(&art(|a| {
+                (a.fit, a.picture_corners) = (Fit::Cover, PictureCorners::Rounded)
+            })),
+        ),
         (
             "art_jpeg",
             jpeg(
@@ -151,6 +168,16 @@ fn outputs() -> Vec<(&'static str, Vec<u8>)> {
         (
             "art_svg",
             svg_art(&c, &s, &pic, &ArtOptions::default())
+                .unwrap()
+                .into_bytes(),
+        ),
+        (
+            "logo_png",
+            png(&r.render_logo(&logo_code, &s, &pic, &logo).unwrap()).unwrap(),
+        ),
+        (
+            "logo_svg",
+            svg_logo(&logo_code, &s, &pic, &LogoOptions::default())
                 .unwrap()
                 .into_bytes(),
         ),

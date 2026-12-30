@@ -21,6 +21,21 @@ pub struct EncodeOptions {
     pub ec_level: EcLevel,
     /// QR version 1..=40; `None` picks the smallest version that fits.
     pub version: Option<u8>,
+    /// Smallest version `None` may pick, 1..=40; `None` for no minimum.
+    pub min_version: Option<u8>,
+}
+
+impl EncodeOptions {
+    /// For a code with a logo ([`Renderer::render_logo`](crate::Renderer)): the
+    /// highest error correction, to make up for the modules it covers, and room
+    /// for it between the finder patterns.
+    pub fn for_logo() -> EncodeOptions {
+        EncodeOptions {
+            ec_level: EcLevel::H,
+            min_version: Some(3),
+            ..Default::default()
+        }
+    }
 }
 
 /// What a module (one square of the code) is for.
@@ -61,6 +76,10 @@ impl Code {
         if text.is_empty() {
             return Err(Error::InvalidOption("text must not be empty"));
         }
+        let version = |v: u8| match v {
+            1..=40 => Ok(VERSIONS[v as usize - 1]),
+            _ => Err(Error::InvalidOption("version must be 1..=40")),
+        };
         let mut builder = QRBuilder::new(text.as_bytes());
         builder.ecl(match options.ec_level {
             EcLevel::L => ECL::L,
@@ -69,14 +88,21 @@ impl Code {
             EcLevel::H => ECL::H,
         });
         if let Some(v) = options.version {
-            if !(1..=40).contains(&v) {
-                return Err(Error::InvalidOption("version must be 1..=40"));
-            }
-            builder.version(VERSIONS[v as usize - 1]);
+            builder.version(version(v)?);
         }
-        let qr = builder.build().map_err(|e| match e {
-            QRCodeError::EncodedData | QRCodeError::SpecifiedVersion => Error::DataTooLong,
-        })?;
+        let build = |b: &QRBuilder| {
+            b.build().map_err(|e| match e {
+                QRCodeError::EncodedData | QRCodeError::SpecifiedVersion => Error::DataTooLong,
+            })
+        };
+        let mut qr = build(&builder)?;
+        if let (None, Some(min)) = (options.version, options.min_version) {
+            let min_version = version(min)?;
+            if qr.size < 17 + 4 * min as usize {
+                builder.version(min_version);
+                qr = build(&builder)?;
+            }
+        }
         let mask = qr
             .mask
             .ok_or_else(|| Error::Encode("encoder did not report its mask".into()))?;

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Logos:** a picture whole and unblended in the middle of a plain code, in a space left empty for
+  it: `render_logo` and `svg_logo` with `LogoOptions` in Rust, the `logo` option in JavaScript, React
+  Native, Swift and Kotlin, `animateqr logo` in the CLI, and the Logo look in the studio. Such codes
+  use error-correction level H and version 3 or more unless you choose otherwise
+  (`EncodeOptions::for_logo`), and a logo that covers too much for the code's level is refused.
+- **Rounded corner patterns:** `finder_shape` also takes `rounded`, whose middle is a square with
+  round corners. In art codes it rounds the small alignment patterns too. Rust, Swift and Kotlin now
+  have a `FinderShape` type for this option, which was a `ModuleShape` in 0.4.0: **a breaking change**
+  for code that sets it there. JavaScript, React Native and the CLI take the same strings as before.
+- **Rounded picture corners:** `picture_corners` (`pictureCorners`, `--picture-corners`) rounds the
+  corners of an art or video code's picture.
+- **Margins below 4 modules:** `quiet_zone` goes down to 0. The default stays 4, which scanners need
+  unless the code lies on a plain light background.
+- `EncodeOptions::min_version` sets the smallest version the automatic choice may pick.
+
 ## 0.4.0 (2026-12-30)
 
 - Round modules and round finder patterns: `module_shape` and `finder_shape` (`moduleShape` and

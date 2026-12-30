@@ -60,17 +60,18 @@ fn art_svg_dots_follow_the_dot_rule() {
     assert!(whole.contains("h0.5v0.5h-0.5z") && !whole.contains(smooth));
 }
 
-/// The largest difference of any channel between `a` and `b`; the colour of
-/// a pixel that is fully transparent in both doesn't count.
+/// The largest difference of any channel between `a` and `b`, colours counted by
+/// their alpha: the colour of a pixel that hardly shows hardly counts.
 fn max_difference(a: &Image, b: &Image) -> u8 {
     assert_eq!((a.width(), a.height()), (b.width(), b.height()));
     let mut most = 0;
     for y in 0..a.height() {
         for x in 0..a.width() {
             let (p, q) = (a.pixel(x, y), b.pixel(x, y));
-            let channels = if p[3] == 0 && q[3] == 0 { 3..4 } else { 0..4 };
-            for c in channels {
-                most = most.max(p[c].abs_diff(q[c]));
+            let shown = |c: Rgba, i: usize| (c[i] as u32 * c[3] as u32 / 255) as u8;
+            most = most.max(p[3].abs_diff(q[3]));
+            for i in 0..3 {
+                most = most.max(shown(p, i).abs_diff(shown(q, i)));
             }
         }
     }
@@ -101,13 +102,14 @@ fn art_svg_matches_raster_with_see_through_colours() {
     for ratio in [0.5, 0.4] {
         let mut a = ArtOptions::default();
         a.dot_ratio = ratio;
+        a.picture_corners = PictureCorners::Rounded;
         let smoothing = compare(&Style::default(), &a);
         for (dark, light) in colours {
             let mut s = Style::default();
             (s.dark, s.light) = (dark, light);
             let most = compare(&s, &a);
             assert!(
-                most <= smoothing + 1,
+                most <= smoothing + 2,
                 "{dark:?} on {light:?} at {ratio}: differs by {most}, opaque by {smoothing}"
             );
         }
@@ -124,17 +126,28 @@ const SMOOTHING: u8 = 34;
 #[test]
 fn art_svg_round_shapes_match_the_raster() {
     let pic = &common::pictures::fixture_pictures()[1].1;
-    for (color, ratio) in [(ColorMode::Color, 0.62), (ColorMode::Mono, 0.7)] {
+    let mut e = EncodeOptions::default();
+    e.version = Some(7); // 6 alignment patterns, two of them on timing patterns
+    let v7 = Code::encode("hello", &e).unwrap();
+    let hello = hello();
+    let looks = [
+        (&hello, FinderShape::Round, PictureCorners::Square),
+        (&v7, FinderShape::Rounded, PictureCorners::Rounded),
+    ];
+    let modes = [(ColorMode::Color, 0.62), (ColorMode::Mono, 0.7)];
+    let cases = looks.into_iter().flat_map(|l| modes.map(|m| (l, m)));
+    for ((code, finder, corners), (color, ratio)) in cases {
         for px in [8, 9, 16] {
             let mut s = Style::default();
             s.module_px = px;
             let mut a = ArtOptions::default();
             (a.color, a.dot_ratio) = (color, ratio);
-            (s.module_shape, s.finder_shape) = (ModuleShape::Round, ModuleShape::Round);
-            let drawn = svg_art(&hello(), &s, pic, &a).unwrap();
+            (s.module_shape, s.finder_shape) = (ModuleShape::Round, finder);
+            a.picture_corners = corners;
+            let drawn = svg_art(code, &s, pic, &a).unwrap();
             let smooth = drawn.contains("geometricPrecision");
             assert_eq!(smooth, color == ColorMode::Color);
-            let raster = Renderer::cpu().render_art(&hello(), &s, pic, &a).unwrap();
+            let raster = Renderer::cpu().render_art(code, &s, pic, &a).unwrap();
             let vector = common::rasterize_svg(&drawn);
             assert_eq!(common::round_scan_failures(&vector, "hello"), [""; 0]);
             if smooth {
@@ -149,8 +162,10 @@ fn art_svg_round_shapes_match_the_raster() {
                 .flat_map(|y| (0..raster.width()).map(move |x| (x, y)))
                 .filter(|&(x, y)| raster.pixel(x, y) != vector.pixel(x, y))
                 .count();
-            let share = off as f64 / (raster.width() * raster.height()) as f64;
-            assert!(share < 0.02, "mono at {px} px: {off} pixels differ");
+            let n = code.size();
+            let dots = (0..n * n).filter(|i| code.role(i % n, i / n) == ModuleRole::Data);
+            let most = 4 * dots.count() + (raster.width() * raster.height()) as usize / 100;
+            assert!(off <= most, "mono at {px} px: {off} pixels differ");
         }
     }
 }
@@ -158,8 +173,12 @@ fn art_svg_round_shapes_match_the_raster() {
 // So are a plain code's, whichever of the two is round.
 #[test]
 fn plain_svg_round_shapes_match_the_raster() {
-    use animateqr::ModuleShape::{Round, Square};
-    for shapes in [(Round, Square), (Square, Round), (Round, Round)] {
+    use animateqr::{FinderShape as Finder, ModuleShape as Module};
+    for shapes in [
+        (Module::Round, Finder::Square),
+        (Module::Square, Finder::Round),
+        (Module::Round, Finder::Rounded),
+    ] {
         for px in [4, 8, 9, 16] {
             let mut s = Style::default();
             (s.module_shape, s.finder_shape) = shapes;

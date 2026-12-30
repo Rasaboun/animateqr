@@ -106,23 +106,55 @@ fn art_module_px_starts_at_8() {
     assert_ok("plain module_px 7", plain(&style(|s| s.module_px = 7)));
 }
 
-// The quiet zone (white margin) accepts 4 to 16 modules and refuses 3 and 17, naming quiet_zone.
+// The quiet zone (white margin) accepts 0 to 16 modules and refuses 17, naming quiet_zone.
 #[test]
-fn quiet_zone_is_4_to_16() {
+fn quiet_zone_is_0_to_16() {
     let a = ArtOptions::default();
-    // ISO/IEC 18004 section 6.3.8 asks for a margin of at least 4 modules.
-    assert_refused(
-        "quiet_zone 3",
-        "quiet_zone",
-        all(&style(|s| s.quiet_zone = 3), &a),
-    );
-    assert_ok("quiet_zone 4", all(&style(|s| s.quiet_zone = 4), &a));
+    assert_ok("quiet_zone 0", all(&style(|s| s.quiet_zone = 0), &a));
     assert_ok("quiet_zone 16", all(&style(|s| s.quiet_zone = 16), &a));
     assert_refused(
         "quiet_zone 17",
         "quiet_zone",
         all(&style(|s| s.quiet_zone = 17), &a),
     );
+    // ISO/IEC 18004 section 6.3.8 asks for a margin of at least 4 modules.
+    assert_eq!(Style::default().quiet_zone, 4);
+}
+
+// A logo's size is 0.1 to 0.3 of the code; too large a logo for the code's level
+// or version is refused too, and so is a minimum version that does not exist.
+#[test]
+fn logo_size_is_a_tenth_to_three_tenths() {
+    let draw = |e: &EncodeOptions, size: f32| {
+        let (c, s) = (Code::encode("hello", e).unwrap(), Style::default());
+        let mut o = LogoOptions::default();
+        o.size = size;
+        vec![
+            (
+                "render_logo",
+                Renderer::cpu()
+                    .render_logo(&c, &s, &picture(), &o)
+                    .map(drop),
+            ),
+            ("svg_logo", svg_logo(&c, &s, &picture(), &o).map(drop)),
+        ]
+    };
+    let h = EncodeOptions::for_logo();
+    assert_ok("size 0.1", draw(&h, 0.1));
+    assert_ok("size 0.3", draw(&h, 0.3));
+    for size in [0.09, 0.31, f32::NAN] {
+        assert_refused("size out of range", "logo size", draw(&h, size));
+    }
+    let mut m = h.clone();
+    m.ec_level = EcLevel::M;
+    assert_refused("level M", "logo is too large", draw(&m, 0.3));
+    let mut v1 = h.clone();
+    v1.version = Some(1);
+    assert_refused("version 1", "logo is too large", draw(&v1, 0.3));
+    let mut none = h.clone();
+    none.min_version = Some(41);
+    let refused = Code::encode("hello", &none).map(drop);
+    assert_refused("min_version 41", "version", vec![("encode", refused)]);
 }
 
 fn grey(g: u8) -> Rgba {

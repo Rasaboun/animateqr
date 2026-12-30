@@ -10,6 +10,7 @@ QR codes that **scan**, **look good**, and **come out the same on every platform
 - **Art codes:** a picture blended into the code. The picture shows through every data
   module around a small dot of true QR colour, while the finder, timing and alignment
   patterns stay solid so cameras can still lock on.
+- **Logo codes:** a plain code with a picture whole in the middle, in a space left empty for it.
 - **Video codes:** an animated GIF, or any stream of video frames, blended into the code
   frame by frame and written as an animated GIF.
 - **A built-in scan check:** `check()` decodes a finished image and tells you whether it
@@ -197,6 +198,7 @@ apps (development builds and EAS, not Expo Go) and in plain React Native apps, o
 
 ```bash
 animateqr basic "https://example.com" -o qr.svg
+animateqr logo  "https://example.com" --picture logo.png -o qr.png
 animateqr art   "https://example.com" --picture photo.jpg -o qr.png
 animateqr video "https://example.com" --gif clip.gif -o qr.gif
 animateqr check qr.png "https://example.com"
@@ -235,12 +237,13 @@ ask for [round ones](#round-shapes); the rest of the module shows the picture. `
 
 ## Round shapes
 
-Two options draw a code `round` instead of `square` (the default), together or alone:
+Three options round a code's shapes, together or alone. All are `square` by default:
 
-| | JavaScript, Swift, Kotlin | CLI | What it rounds |
-|---|---|---|---|
-| `module_shape` | `moduleShape` | `--module-shape` | the modules of a plain code, the dots of an art or video code |
-| `finder_shape` | `finderShape` | `--finder-shape` | the three finder patterns in the corners |
+| | JavaScript, Swift, Kotlin | CLI | Values | What it rounds |
+|---|---|---|---|---|
+| `module_shape` | `moduleShape` | `--module-shape` | `round` | the modules of a plain code, the dots of an art or video code |
+| `finder_shape` | `finderShape` | `--finder-shape` | `round`, `rounded` | the three finder patterns in the corners |
+| `picture_corners` | `art.pictureCorners` | `--picture-corners` | `rounded` | the corners of an art or video code's picture |
 
 ```sh
 animateqr basic "https://example.com" -o code.png --module-shape round --finder-shape round
@@ -253,12 +256,47 @@ animateqr art "https://example.com" -o art.png --picture photo.jpg --module-shap
   0.67 in mono. The default 0.55, tuned for square dots, fails them in some modules of 9 to 11 px.
 - In mono a round dot is whole pixels, so it only looks round from about 4 px across. Even at 1.0
   the picture shows in the corners between the dots.
-- **Round finder patterns** are a frame with round corners around a round centre. Phone readers and
+- **Round finder patterns** are a frame with round corners around a centre: a disc for `round`, a
+  square with round corners for `rounded`. In an art code `rounded` also rounds the small alignment
+  patterns. Phone readers and
   ZXing find them by their centre. One of our two reference decoders, rqrr, needs the frame's square
   corners and can't read these codes directly, nor can apps built on it or on quirc, which it is
   based on. `check()` squares the corners on a copy first; it does so for upright images, like the
   ones the library writes, not for tilted photos.
-- The timing and alignment patterns of an art code stay square; round ones failed the scan tests.
+- The timing patterns of an art code, the dashed lines between the corners, stay square; round ones
+  failed the scan tests.
+
+## Logos
+
+A logo sits whole and unblended in the middle of a plain code, with a module of empty space around it:
+
+```rust
+let code = Code::encode("https://example.com", &EncodeOptions::for_logo())?;
+let image = Renderer::cpu().render_logo(&code, &Style::default(), &logo, &LogoOptions::default())?;
+```
+
+```js
+await generate("https://example.com", { logo: { picture: logoBytes, corners: "rounded" } }, "png");
+```
+
+- **`size`** is the side of the square the logo is fitted into, as a share of the code's: 0.1 to 0.3,
+  default 0.25. **`corners`** is `square` (the default) or `rounded`.
+- See-through parts of the logo show the light colour. Colours and [round shapes](#round-shapes) work
+  as in any plain code.
+- **The modules under the logo are lost**, and error correction makes up for them. So the code gets
+  level H, the strongest, and at least version 3. If you set a lower level or a version yourself, a
+  logo that covers too much is refused rather than drawn into a code that may not scan.
+- It works for PNG, JPEG and SVG, not for GIFs, nor together with a blended picture.
+- Don't use a QR code as the logo: a reader may pick that one.
+
+## Margin
+
+`quiet_zone` (`quietZone`, `--quiet-zone`) is the empty margin around the code, in modules: 0 to 16,
+default 4, which is what the QR standard asks for. Scanners find a code by that empty space. With less
+than 4, put the code on a plain light background: with no margin at all, codes on a black or a busy
+background failed our scan tests. So did coloured codes read straight from a file that ends at the
+code, as when someone uploads the image to a scanner app; one module of margin is enough there.
+`check()` sees only the image, not what you put around it.
 
 ## What the scan check promises
 
