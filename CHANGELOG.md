@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 (2026-12-30)
+
 - **Logos:** a picture whole and unblended in the middle of a plain code, in a space left empty for
   it: `render_logo` and `svg_logo` with `LogoOptions` in Rust, the `logo` option in JavaScript, React
   Native, Swift and Kotlin, `animateqr logo` in the CLI, and the Logo look in the studio. Such codes
